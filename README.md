@@ -29,3 +29,9 @@ Hosting is GitHub Pages. The database, sign-in and photo storage are Supabase. M
 ## Never commit
 
 The Supabase secret / service_role key. It must never appear in this repository.
+
+## Mobile data
+
+- `sw.js` (a service worker) keeps the app, its libraries, map squares and photos on the phone after the first visit, so going back to them uses no data. It never stores reviews, friends or sign-in details.
+- New photos are uploaded twice: full size (max 1600px) and a small copy (`…_t.jpg`, 480px, about 30–40 KB) used in photo strips. Older photos without a small copy fall back to the full one.
+- **Me → Mobile data → Data saver**: Automatic (follows Android's data saver), On or Off. On means small photos everywhere (tap for full size), background refresh every 5 minutes instead of every minute, and no automatic hygiene lookups.

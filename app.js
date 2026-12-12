@@ -161,6 +161,18 @@
   function edited(r) { if (!r.updated_at || !r.created_at) return ''; if (new Date(r.updated_at) - new Date(r.created_at) < 60000) return ''; return 'edited ' + agoText(daysSince(r.updated_at)); }
   var DEG_SHORT = [['Mine', 0], ['Friends', 1], ['1st', 2], ['2nd', 3], ['Public', 4]];
   function photoUrl(path) { return sb.storage.from('photos').getPublicUrl(path).data.publicUrl; }
+  // Small copy of each photo (about 40 KB) used in lists, strips and on Data saver.
+  function thumbPath(path) { return String(path).replace(/\.jpg$/i, '_t.jpg'); }
+  // Photos from before thumbnails existed have no small copy, so fall back to the full one.
+  function photoImg(path, big, alt) {
+    var full = photoUrl(path), small = photoUrl(thumbPath(path));
+    var src = big && !lowData() ? full : small;
+    return '<img src="' + esc(src) + '" data-full="' + esc(full) + '" alt="' + esc(alt || '') + '" loading="lazy" decoding="async" onerror="if(this.src!==this.dataset.full){this.src=this.dataset.full}">';
+  }
+  // Data saver: 'auto' follows the phone's own data saver setting (Android), 'on' always, 'off' never.
+  function dataMode() { var m = store('datamode'); return m === 'on' || m === 'off' ? m : 'auto'; }
+  function phoneSaver() { var c = navigator.connection; return !!(c && c.saveData); }
+  function lowData() { var m = dataMode(); return m === 'on' || (m === 'auto' && phoneSaver()); }
 
   // "Your own" theme: four colours the person picks; everything else is mixed from them.
   var CUSTOM_DEFAULT = { main: '#102347', accent: '#D4A017', bg: '#FFFFFF', text: '#111418' };
@@ -284,10 +296,10 @@
     S.saves = sv.error ? [] : sv.data.map(function (x) { return x.place_id; });
     var lk; try { lk = await sb.from('place_links').select('*'); } catch (e) { lk = { error: e }; }
     S.needsLinks = !!lk.error; S.links = lk.error ? [] : lk.data;
-    var ck; try { ck = await sb.from('places').select('extra').limit(1); } catch (e) { ck = { error: e }; }
+    var ck = { error: null }; if (S.needsCats !== false) { try { ck = await sb.from('places').select('extra').limit(1); } catch (e) { ck = { error: e }; } }
     S.needsCats = !!ck.error;
     var sl; try { sl = await sb.from('silenced').select('target'); } catch (e) { sl = { error: e }; }
-    var ex6; try { ex6 = await sb.from('reviews').select('experience').limit(1); } catch (e) { ex6 = { error: e }; }
+    var ex6 = { error: null }; if (S.needsV6 !== false) { try { ex6 = await sb.from('reviews').select('experience').limit(1); } catch (e) { ex6 = { error: e }; } }
     S.needsV6 = !!(sl.error || ex6.error);
     S.silenced = sl.error ? [] : sl.data.map(function (x) { return x.target; });
     await loadSuggestions();
@@ -340,15 +352,18 @@
   // Fetch friends' latest changes in the background without disturbing what you're doing.
   var lastQuiet = 0;
   async function refreshQuietly() {
-    if (Date.now() - lastQuiet < 4000 || !S.session) return;
+    if (Date.now() - lastQuiet < (lowData() ? 300000 : 60000) || !S.session) return;
     lastQuiet = Date.now();
     var view = ui.view;
     try { await loadAll(); if (ui.view === view && !document.activeElement.matches('input, textarea, select')) render(); } catch (e) { console.error(e); }
   }
 
   // New friend requests show up without you having to refresh.
+  var lastReq = 0;
   async function checkRequests() {
     if (!S.session || !S.me || S.needsUpdate || document.hidden) return;
+    if (Date.now() - lastReq < (lowData() ? 300000 : 40000)) return;
+    lastReq = Date.now();
     var q; try { q = await sb.from('friends').select('user_id').eq('friend_id', myId()); } catch (e) { return; }
     if (!q || q.error || !q.data) return;
     var inc = []; q.data.forEach(function (r) { if (inc.indexOf(r.user_id) < 0) inc.push(r.user_id); });
@@ -366,6 +381,8 @@
     if (fresh.length) toast('New friend request from ' + nameOf(fresh[0]));
   }
   setInterval(checkRequests, 45000);
+  // Keeps the app, map areas and photos on the phone so repeat visits use little or no data.
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn(e); }); }); }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) checkRequests(); });
   window.addEventListener('focus', function () { checkRequests(); });
 
@@ -684,8 +701,8 @@
     var dist = ui.here ? ' · ' + fmtMiles(miles(ui.here, p)) + ' away' : '';
     return '<div class="wrap page">' +
       '<div class="topbar"><button class="round" data-act="back" aria-label="Back">' + svg(P.back) + '</button><button class="round" data-act="share" aria-label="Share this place">' + svg(P.share) + '</button></div>' +
-      (photos.length ? (function () { var tile = function (ph) { return '<button class="photo" data-photo="' + esc(ph.path) + '" aria-label="View photo by ' + esc(nameOf(ph.user_id)) + '"><img src="' + esc(photoUrl(ph.path)) + '" alt="" loading="lazy"></button>'; };
-        return '<div class="photos hero">' + tile(photos[0]) + '</div>' + (photos.length > 1 ? '<div class="pstrip" aria-label="' + photos.length + ' photos">' + photos.slice(1).map(tile).join('') + '</div>' : ''); })() : '') +
+      (photos.length ? (function () { var tile = function (ph, big) { return '<button class="photo" data-photo="' + esc(ph.path) + '" aria-label="View photo by ' + esc(nameOf(ph.user_id)) + '">' + photoImg(ph.path, big) + '</button>'; };
+        return '<div class="photos hero">' + tile(photos[0], true) + '</div>' + (photos.length > 1 ? '<div class="pstrip" aria-label="' + photos.length + ' photos">' + photos.slice(1).map(function (ph) { return tile(ph, false); }).join('') + '</div>' : ''); })() : '') +
       '<div class="section titlecard">' + titleHead(p) + (p.address ? '<span class="muted">' + esc(p.address) + dist + '</span>' : '') + favs +
       (links ? '<div class="linkchips">' + links + '</div>' : '') +
       hygieneCard(p) +
@@ -822,7 +839,7 @@
     var mineP = photosFor(pid).filter(function (ph) { return ph.user_id === myId(); });
     var files = ui.files || [];
     var total = mineP.length + files.length;
-    var tiles = mineP.map(function (ph) { return '<span class="pthumb"><img src="' + esc(photoUrl(ph.path)) + '" alt="Your photo"><button type="button" class="px" data-delphoto="' + ph.id + '" aria-label="Delete this photo">' + svg(P.close, '', 12) + '</button></span>'; }).join('') +
+    var tiles = mineP.map(function (ph) { return '<span class="pthumb">' + photoImg(ph.path, false, 'Your photo') + '<button type="button" class="px" data-delphoto="' + ph.id + '" aria-label="Delete this photo">' + svg(P.close, '', 12) + '</button></span>'; }).join('') +
       files.map(function (f, i) { return '<span class="pthumb new"><img src="' + esc(ui.fileUrls[i]) + '" alt="New photo ' + (i + 1) + '"><button type="button" class="px" data-unfile="' + i + '" aria-label="Remove this photo">' + svg(P.close, '', 12) + '</button></span>'; }).join('') +
       (total < MAX_PHOTOS ? '<label class="padd" for="photoIn">' + svg(P.camera, '', 22) + '<span>' + (total ? 'Add more' : 'Add photos') + '</span></label>' : '');
     return '<div class="row between"><span class="lbl-t">Photos (optional)</span><span class="small muted">' + total + ' of ' + MAX_PHOTOS + '</span></div>' +
@@ -1097,6 +1114,10 @@
       '<span class="small muted">Friends always see your full name and nickname.</span>' +
       '<span class="small muted">Private notes and "Only me" reviews are never shared, whatever these say.</span></div>' +
       '<div class="section" id="sec-theme"><h2>Theme</h2><div class="themes">' + THEMES.map(function (t) { return '<button class="theme" data-themepick="' + t[0] + '" aria-pressed="' + (me.theme === t[0]) + '"><span style="font-weight:700">' + t[1] + '</span><span class="sw"><span style="background:' + t[2] + '"></span><span style="background:' + t[3] + '"></span><span style="background:' + t[4] + '"></span></span></button>'; }).join('') + customThemeCard() + '</div><span class="small muted">Navy &amp; Gold, Coastal and Forest follow your phone\'s dark mode. Your own theme always uses your colours.</span></div>' +
+      '<div class="section" id="sec-data"><h2>Mobile data</h2>' +
+      '<p class="small muted" style="margin:0">Vouch keeps map areas and photos you\'ve already seen on your phone, so going back to them uses no data. Data saver goes further: smaller photos (tap one for full size), fewer background checks, and no automatic hygiene lookups. Handy when roaming.</p>' +
+      '<span class="lbl-t">Data saver</span><div class="segwide">' + [['auto', 'Automatic'], ['on', 'On'], ['off', 'Off']].map(function (o) { return '<button data-datamode="' + o[0] + '" aria-pressed="' + (dataMode() === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>' +
+      '<span class="small muted">' + (dataMode() === 'auto' ? (phoneSaver() ? 'On now, because your phone\'s data saver is switched on.' : 'Automatic turns on when your phone\'s own data saver is on (Android). On iPhone, choose On while you\'re abroad.') : dataMode() === 'on' ? 'On: Vouch is using as little data as it can.' : 'Off: full-size photos and regular updates.') + '</span></div>' +
       '<div class="section"><h2>Install on your phone</h2><p class="small muted" style="margin:0">iPhone: open this page in Safari, tap Share, then Add to Home Screen. Android: open the browser menu and choose Add to Home screen.</p></div>' +
       '<form id="changePassForm" class="section"><h2>Password</h2>' + pwField('chPass', 'new-password', 'New password') + pwField('chPass2', 'new-password', 'Type it again') + PW_RULE + '<button class="btn ghost" type="submit">Change password</button></form>' +
       '<div class="section"><button class="btn ghost" data-act="signout">Sign out</button></div>' +
@@ -1143,7 +1164,7 @@
   // Quietly fill in ratings for places on your map, a few at a time.
   var hygBackfilled = 0;
   async function hygieneBackfill() {
-    if (S.needsV8 || !S.me) return;
+    if (S.needsV8 || !S.me || lowData()) return;
     var ids = S.places.filter(function (p) { return !S.hygiene[p.id] && hygieneEligible(p) && (S.saves.indexOf(p.id) >= 0 || stats(p.id).rs.length); }).map(function (p) { return p.id; });
     for (var i = 0; i < ids.length && hygBackfilled < 20; i++) {
       hygBackfilled++;
@@ -1411,14 +1432,14 @@
   function syncEmail() { var e = $('emailIn'); if (e) ui.email = e.value.trim(); }
   function syncRate() { var t = $('revText'); if (t && ui.rate) ui.rate.body = t.value; var d = $('visitIn'); if (d && ui.rate && d.value) ui.rate.visited_on = d.value; var l = $('revLink'); if (l && ui.rate) ui.rate.link = l.value.trim(); }
 
-  async function resizeImage(file) {
+  async function resizeImage(file, max, qual) {
     var url = URL.createObjectURL(file);
     try {
       var img = await new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = no; i.src = url; });
-      var max = 1600, w = img.naturalWidth, h = img.naturalHeight, s = Math.min(1, max / Math.max(w, h));
+      max = max || 1600; var w = img.naturalWidth, h = img.naturalHeight, s = Math.min(1, max / Math.max(w, h));
       var c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(h * s);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      return await new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', 0.82); });
+      return await new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', qual || 0.82); });
     } finally { URL.revokeObjectURL(url); }
   }
   function uuid() { return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)); }
@@ -1446,6 +1467,7 @@
         var path = myId() + '/' + uuid() + '.jpg';
         var up = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
         if (up.error) throw up.error;
+        try { var tb = await resizeImage(files[i], 480, 0.72); await sb.storage.from('photos').upload(thumbPath(path), tb, { contentType: 'image/jpeg', upsert: false }); } catch (e) { console.warn(e); }
         var ins = await sb.from('photos').insert({ place_id: r.place_id, user_id: myId(), path: path });
         if (ins.error) throw ins.error;
       }
@@ -1597,7 +1619,7 @@
       syncRate();
       var ph = S.photos.filter(function (x) { return x.id === d.delphoto; })[0]; if (!ph) return;
       var dq = await sb.from('photos').delete().eq('id', ph.id); if (dq.error) return fail(dq.error, 'Could not delete the photo');
-      try { await sb.storage.from('photos').remove([ph.path]); } catch (e) {}
+      try { await sb.storage.from('photos').remove([ph.path, thumbPath(ph.path)]); } catch (e) {}
       S.photos = S.photos.filter(function (x) { return x.id !== ph.id; }); render(); toast('Photo deleted'); return;
     }
     if (d.hygpick) {
@@ -1612,6 +1634,7 @@
     if (d.trip) { syncRate(); ui.rate.trip = d.trip; render(); return; }
     if (d.vis) { syncRate(); ui.rate.vis = d.vis; ui.rate.visibility = d.vis; render(); return; }
     if (d.pref) { var pr = d.pref.split(':'); var val = /degree/.test(pr[0]) ? Number(pr[1]) : pr[1]; var patch = {}; patch[pr[0]] = val; if (await updateProfile(patch, true)) { if (pr[0] === 'see_degree') ui.deg = val; await refresh(); toast('Saved'); } return; }
+    if (d.datamode) { store('datamode', d.datamode); render(); toast(lowData() ? 'Data saver on' : 'Data saver off'); return; }
     if (d.themepick) { if (d.themepick === 'custom') { await saveCustom(customColours()); } else await updateProfile({ theme: d.themepick }, true); render(); return; }
     if (d.photo) { var v = $('viewer'); v.innerHTML = '<img src="' + esc(photoUrl(d.photo)) + '" alt="Photo"><button class="round" aria-label="Close photo">' + svg(P.close) + '</button>'; v.hidden = false; return; }
     if (d.pick != null) { var r = ui.add.results[Number(d.pick)]; var ex = S.places.filter(function (p) { return p.osm_id === r.osm_id; })[0]; if (ui.add.mode === 'browse') { if (ex) go('place', { place: ex.id }); else go('preview', { preview: r }); return; } if (ex) { startRate(ex.id); return; } ui.add.form = r; render(); return; }

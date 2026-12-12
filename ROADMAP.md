@@ -37,3 +37,7 @@ Ideas agreed or under discussion, in rough order. Updated 10 November 2026.
 ## Parked
 
 - **People list** (private pins for friends and family, with Getting there). Parked over security concerns. If revisited: keep it on the phone only, or encrypt it with the user's own passcode, and store rough locations rather than full addresses.
+
+## Mobile data: later steps
+- Only fetch what changed since the last refresh (instead of reloading every table), once friend networks get large.
+- Optional "download this area for a trip" button to save map squares over Wi-Fi before travelling.
