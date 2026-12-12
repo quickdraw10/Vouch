@@ -41,3 +41,5 @@ Ideas agreed or under discussion, in rough order. Updated 10 November 2026.
 ## Mobile data: later steps
 - Only fetch what changed since the last refresh (instead of reloading every table), once friend networks get large.
 - "Download this area for a trip" button: NOT allowed on OpenStreetMap's free tile servers (their policy bans prefetching and offline use). Needs a different map source first (e.g. self-hosted Protomaps, or a paid provider whose terms allow offline).
+  - Parked (Dec 2026). Preference: Apple Developer account + Apple Maps. Check first whether Apple's terms allow saving maps for offline use (as far as we know MapKit JS does not), otherwise self-hosted Protomaps is the route for offline maps.
+  - Can be built without the map change: save places, ratings, notes and photos for an area so they work with no signal.
