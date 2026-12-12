@@ -40,4 +40,4 @@ Ideas agreed or under discussion, in rough order. Updated 10 November 2026.
 
 ## Mobile data: later steps
 - Only fetch what changed since the last refresh (instead of reloading every table), once friend networks get large.
-- Optional "download this area for a trip" button to save map squares over Wi-Fi before travelling.
+- "Download this area for a trip" button: NOT allowed on OpenStreetMap's free tile servers (their policy bans prefetching and offline use). Needs a different map source first (e.g. self-hosted Protomaps, or a paid provider whose terms allow offline).

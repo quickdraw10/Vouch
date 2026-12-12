@@ -7,7 +7,7 @@ var TILES = 'vouch-tiles-v1';
 var PHOTOS = 'vouch-photos-v1';
 var MAX_TILES = 3000;     // roughly 40-60 MB of map
 var MAX_PHOTOS = 400;     // mostly small copies
-var TILE_DAYS = 30;       // refresh a map square after a month
+var TILE_DAYS = 7;        // OpenStreetMap asks for map squares to be refreshed at least weekly
 
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) {
