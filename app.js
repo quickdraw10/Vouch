@@ -982,8 +982,8 @@
     var results = (a.results || []).map(function (r, i) {
       var onV = S.places.filter(function (p) { return p.osm_id === r.osm_id; })[0];
       var st = onV ? stats(onV.id) : null;
-      return '<button class="item" data-pick="' + i + '"><span class="tile ' + catCls(r) + '">' + svg(iconFor(r)) + '</span><span class="t"><span class="n">' + esc(r.name) + '</span><span class="small muted">' + esc(r.address) + (ui.here ? ' · ' + fmtMiles(miles(ui.here, r)) : '') + '</span></span>' +
-        (st && st.rs.length ? badge(st.score) : '') + '</button>';
+      return '<div class="resrow"><button class="item" data-pick="' + i + '"><span class="tile ' + catCls(r) + '">' + svg(iconFor(r)) + '</span><span class="t"><span class="n">' + esc(r.name) + '</span><span class="small muted">' + esc(r.address) + (ui.here ? ' · ' + fmtMiles(miles(ui.here, r)) : '') + '</span></span>' +
+        (st && st.rs.length ? badge(st.score) : '') + '</button><button type="button" class="mapchk" data-checkmap="' + i + '" aria-label="See ' + esc(r.name) + ' on the map">' + svg(P.map, '', 16) + 'Map</button></div>';
     }).join('');
     var f = a.form;
     var existing = (a.existing || []).map(function (p) {
@@ -1000,7 +1000,7 @@
         (results ? '<div class="section"><span class="eyebrow">' + (browse ? 'All places' : 'From the map') + '</span><div class="list">' + results + '</div></div>' : (a.done && !a.searching ? '<p class="empty">No matches. Try adding the town' + (browse ? '.' : ', or drop a pin instead.') + '</p>' : '')) +
         (browse ? '' : '<div class="section"><button class="btn ghost" data-act="droppin">Can\'t find it? Add it where the map is centred</button><span class="small muted">Move the map to the spot first.</span></div>')
         :
-        '<form id="placeForm" class="stack section"><label for="pName" class="lbl-t">Name</label><input id="pName" class="field" required maxlength="120" value="' + esc(f.name) + '">' +
+        '<form id="placeForm" class="stack section">' + checkRow('checkform') + '<label for="pName" class="lbl-t">Name</label><input id="pName" class="field" required maxlength="120" value="' + esc(f.name) + '">' +
         '<label for="pCat" class="lbl-t">Category</label>' + catSelect('pCat', f.category, f.subcategory) + extraFields('pCat', f) +
         '<label for="pAddr" class="lbl-t">Area or address</label><input id="pAddr" class="field" maxlength="200" value="' + esc(f.address) + '">' +
         '<label class="check"><input id="pIndie" type="checkbox"' + (f.independent ? ' checked' : '') + '>Independent business (not a chain)</label>' +
@@ -1008,12 +1008,69 @@
       '</div>';
   }
 
+  // "Is this the right place?": a quick look at a search result on the map, then straight back with nothing lost.
+  function checkRow(act) {
+    return '<div class="checkrow">' + svg(P.near, '', 18) + '<span class="small">Is this the right place?</span><button type="button" class="mapchk" data-act="' + act + '">' + svg(P.map, '', 16) + 'Check on map</button></div>';
+  }
+  var checkMap = null;
+  function viewCheckMap() {
+    var c = ui.check, r = c.r, fromResults = c.from === 'results';
+    var others = fromResults && (ui.add.results || []).length > 1;
+    var useLabel = !fromResults ? 'Looks right' : ui.add.mode === 'browse' ? 'This is the one' : 'Use this place';
+    return '<div class="checkview"><div id="checkMapEl"></div>' +
+      '<div class="checktop"><button class="round" data-act="checkback" aria-label="Back">' + svg(P.back) + '</button></div>' +
+      '<div class="checkcard"><span class="eyebrow">Is this the right place?</span><b class="cn">' + esc(r.name || 'Dropped pin') + '</b>' +
+      '<span class="small muted">' + esc(r.address || '') + (ui.here ? (r.address ? ' · ' : '') + fmtMiles(miles(ui.here, r)) + ' from you' : '') + '</span>' +
+      (others ? '<span class="small muted">Not sure? <button type="button" class="linkbtn inline" data-act="checkall">Show all ' + ui.add.results.length + ' results</button> and tap one to look at it instead.</span>' : '') +
+      '<div class="row"><button class="btn ghost" data-act="checkback" style="flex:1">' + (fromResults ? 'Not this one' : 'Back') + '</button><button class="btn primary" data-act="checkuse" style="flex:1">' + useLabel + '</button></div>' +
+      '<a class="small sv" href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + r.lat + ',' + r.lng + '" target="_blank" rel="noopener">Look at it in Google Street View</a></div></div>';
+  }
+  function resultPin(r, cls) {
+    return L.divIcon({ className: 'vpin', html: '<div class="pin new result ' + cls + '" role="button" tabindex="0" aria-label="' + esc(r.name) + '"><span class="ic ' + catCls(r) + '">' + svg(iconFor(r)) + '</span><span class="pname">' + esc(r.name) + '</span></div>', iconSize: null });
+  }
+  function initCheckMap() {
+    var c = ui.check, r = c.r;
+    checkMap = L.map('checkMapEl', { zoomControl: false, attributionControl: true }).setView([r.lat, r.lng], 17);
+    L.tileLayer(tileUrl(), { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(checkMap);
+    if (c.from === 'results') (ui.add.results || []).forEach(function (x, i) {
+      if (i === c.idx) return;
+      L.marker([x.lat, x.lng], { icon: resultPin(x, 'dim'), title: x.name }).on('click', function () { ui.check = { idx: i, r: x, from: 'results' }; render(); }).addTo(checkMap);
+    });
+    L.marker([r.lat, r.lng], { icon: resultPin(r, 'sel'), title: r.name, zIndexOffset: 1000, interactive: false }).addTo(checkMap);
+    if (ui.here) L.marker([ui.here.lat, ui.here.lng], { icon: L.divIcon({ className: 'vpin', html: '<div class="mepin" role="img" aria-label="You are here"></div>', iconSize: null }), interactive: false }).addTo(checkMap);
+  }
+  // Keep whatever was typed in the place form, so coming back from the map loses nothing.
+  function syncPlaceForm() {
+    var f = ui.add && ui.add.form; if (!f || !$('pName')) return;
+    var pc = readCat('pCat');
+    f.name = $('pName').value; f.category = pc.category; f.subcategory = pc.subcategory;
+    if ($('pCat2')) f.extra = readExtra('pCat', pc);
+    f.address = $('pAddr').value; f.independent = $('pIndie').checked;
+  }
+  function openCheck(c) {
+    var el = $('app');
+    ui.check = c; ui.checkBack = { view: ui.view, prev: ui.prev, scroll: el ? el.scrollTop : 0 };
+    ui.view = 'checkmap'; render();
+  }
+  function closeCheck() {
+    var b = ui.checkBack || { view: 'add', prev: ui.prev, scroll: 0 };
+    ui.view = b.view; ui.prev = b.prev; render();
+    var el = $('app'); if (el) el.scrollTop = b.scroll;
+  }
+  function pickResult(i) {
+    var r = ui.add.results[i]; if (!r) return;
+    var ex = S.places.filter(function (p) { return p.osm_id === r.osm_id; })[0];
+    if (ui.add.mode === 'browse') { if (ex) go('place', { place: ex.id }); else go('preview', { preview: r }); return; }
+    if (ex) { startRate(ex.id); return; }
+    ui.add.form = r; render();
+  }
+
   function viewPreview() {
     var r = ui.preview; if (!r) { ui.view = 'map'; return viewMap(); }
     var links = (r.links || []).map(linkChip).join('');
     return '<div class="wrap page"><div class="topbar"><button class="round" data-act="back" aria-label="Back to results">' + svg(P.back) + '</button><span></span></div>' +
       '<div class="section titlecard">' + titleHead(r) + '<span class="muted">' + esc(r.address) + (ui.here ? ' · ' + fmtMiles(miles(ui.here, r)) + ' away' : '') + '</span>' +
-      (links ? '<div class="linkchips">' + links + '</div>' : '') + '</div>' +
+      (links ? '<div class="linkchips">' + links + '</div>' : '') + checkRow('checkpreview') + '</div>' +
       '<div class="section"><div class="row" style="gap:16px"><div class="big">–</div><div class="pt" style="gap:4px"><span style="font-weight:600;font-size:17px">Not on Vouch yet</span><span class="small muted">None of your friends have rated it. Been there? Be the first.</span></div></div>' +
       '<div class="row"><button class="btn ghost" data-act="savepreview" style="flex:1"' + (ui.busy ? ' disabled' : '') + '>' + svg(P.bookmark, '', 18) + 'Pin for later</button><button class="btn primary" data-act="ratepreview" style="flex:1">Rate it</button></div>' +
       '<span class="small muted">Haven\'t been yet? Pin it for later, add a note about who recommended it, and rate it after you go.</span></div>' +
@@ -1205,6 +1262,7 @@
   function render() {
     applyTheme();
     if (map && ui.view !== 'map') { saveView(); try { map.off(); map.stop(); map.remove(); } catch (e) { console.warn(e); } map = null; markerLayer = null; meMarker = null; tileLayer = null; }
+    if (checkMap) { try { checkMap.remove(); } catch (e) {} checkMap = null; }
     var v = ui.view, h;
     if (v === 'setup') h = viewSetup();
     else if (v === 'splash') h = viewSplash();
@@ -1214,6 +1272,7 @@
     else if (v === 'rate') h = viewRate();
     else if (v === 'add') h = viewAdd();
     else if (v === 'preview') h = viewPreview();
+    else if (v === 'checkmap') h = viewCheckMap();
     else if (v === 'editplace') h = viewEditPlace();
     else if (v === 'about') h = viewAbout();
     else if (v === 'friends') h = viewFriends();
@@ -1230,6 +1289,7 @@
       else { refreshMapPanel(); }
     } else {
       app.innerHTML = h;
+      if (v === 'checkmap') initCheckMap();
     }
     renderTabs();
     if (ui.view === 'place' && ui.place) setTimeout(function () { ensureHygiene(ui.place); }, 0);
@@ -1637,7 +1697,8 @@
     if (d.datamode) { store('datamode', d.datamode); render(); toast(lowData() ? 'Data saver on' : 'Data saver off'); return; }
     if (d.themepick) { if (d.themepick === 'custom') { await saveCustom(customColours()); } else await updateProfile({ theme: d.themepick }, true); render(); return; }
     if (d.photo) { var v = $('viewer'); v.innerHTML = '<img src="' + esc(photoUrl(d.photo)) + '" alt="Photo"><button class="round" aria-label="Close photo">' + svg(P.close) + '</button>'; v.hidden = false; return; }
-    if (d.pick != null) { var r = ui.add.results[Number(d.pick)]; var ex = S.places.filter(function (p) { return p.osm_id === r.osm_id; })[0]; if (ui.add.mode === 'browse') { if (ex) go('place', { place: ex.id }); else go('preview', { preview: r }); return; } if (ex) { startRate(ex.id); return; } ui.add.form = r; render(); return; }
+    if (d.pick != null) { pickResult(Number(d.pick)); return; }
+    if (d.checkmap != null) { var cr = ui.add.results[Number(d.checkmap)]; if (cr) openCheck({ idx: Number(d.checkmap), r: cr, from: 'results' }); return; }
     if (d.groupEdit) { ui.groupEdit = d.groupEdit; render(); toTop(); return; }
     if (d.delgroup) { var dg = await sb.from('groups').delete().eq('id', d.delgroup); if (dg.error) return fail(dg.error); if (ui.group === d.delgroup) ui.group = ''; ui.groupEdit = null; await refresh(); return; }
     if (d.deltip) { var dt = await sb.from('tips').delete().eq('id', d.deltip); if (dt.error) return fail(dt.error); await refresh(); return; }
@@ -1681,6 +1742,11 @@
       render(); var hs = $('sec-hygpick'); if (hs) hs.scrollIntoView({ block: 'start' }); return;
     }
     if (a === 'hygcancel') { ui.hygPick = null; render(); return; }
+    if (a === 'checkform') { syncPlaceForm(); openCheck({ r: ui.add.form, from: 'form' }); return; }
+    if (a === 'checkpreview') { openCheck({ r: ui.preview, from: 'preview' }); return; }
+    if (a === 'checkback') { closeCheck(); return; }
+    if (a === 'checkall') { if (checkMap) checkMap.fitBounds(L.latLngBounds(ui.add.results.map(function (x) { return [x.lat, x.lng]; })), { padding: [60, 60], maxZoom: 17 }); return; }
+    if (a === 'checkuse') { var cu = ui.check; closeCheck(); if (cu && cu.from === 'results') pickResult(cu.idx); return; }
     if (a === 'searchmap') { ui.searchMap = true; ui.areaMoved = false; go('map'); return; }
     if (a === 'searcharea') { if (!map || !ui.add) return; var bx = map.getBounds(); ui.areaMoved = false; searchPlaces(ui.add.q, { w: bx.getWest(), n: bx.getNorth(), e: bx.getEast(), s: bx.getSouth() }); return; }
     if (a === 'searchlist') { ui.searchMap = false; go('add'); return; }

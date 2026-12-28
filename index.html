@@ -524,6 +524,25 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .hygiene.loading .hyg-score { animation: hygpulse 1.2s ease-in-out infinite; }
 @keyframes hygpulse { 50% { opacity: 0.4; } }
 .hygfix { align-self: flex-start; margin-top: -6px; font-size: 13px; }
+
+/* Check a search result on the map */
+.resrow { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); }
+.resrow > .item { border-top: 0; flex: 1; min-width: 0; }
+.list > .resrow:first-child > .item { padding-top: 2px; }
+.mapchk { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border: 0; border-radius: 17px; background: var(--surface); color: var(--text); font-size: 13px; font-weight: 600; }
+.checkrow { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 14px; background: var(--surface); color: var(--text2); }
+.checkrow .small { flex: 1; color: var(--text); font-weight: 500; }
+.checkrow .mapchk { background: var(--bg); }
+.checkview { position: fixed; left: 0; right: 0; top: 0; bottom: var(--tabs-h, 66px); z-index: 900; background: var(--surface); }
+#checkMapEl { position: absolute; inset: 0; z-index: 1; }
+.checktop { position: absolute; z-index: 500; left: 12px; top: calc(12px + env(safe-area-inset-top, 0px)); }
+.checktop .round { background: var(--bg); box-shadow: 0 2px 10px var(--shadow); }
+.checkcard { position: absolute; z-index: 500; left: 12px; right: 12px; bottom: 12px; max-width: 520px; margin: 0 auto; background: var(--bg); border-radius: 20px; padding: 16px; box-shadow: 0 8px 30px var(--shadow); display: flex; flex-direction: column; gap: 6px; }
+.checkcard .cn { font-size: 19px; }
+.checkcard .row { margin-top: 6px; }
+.checkcard .sv { text-align: center; color: var(--link); font-weight: 600; margin-top: 4px; }
+.pin.dim { opacity: .55; }
+.pin.sel { transform: translate(-50%, -50%) scale(1.12); box-shadow: 0 0 0 3px var(--trim), 0 6px 16px var(--shadow); }
 </style>
 </head>
 <body>
