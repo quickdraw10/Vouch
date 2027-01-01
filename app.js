@@ -1081,7 +1081,7 @@
     return '<div class="wrap page"><div class="topbar"><button class="round" data-act="back" aria-label="Back">' + svg(P.back) + '</button><h2>Walks and runs</h2><span style="width:44px"></span></div>' +
       (S.needsV9 ? walksNeedUpdate() :
       '<div class="section"><div class="wactions">' +
-        (ui.rec ? '<button class="wact rec" data-act="walkrecview">' + svg(P.walk, '', 22) + '<span><b>Recording now</b><span class="small">' + fmtLen(routeMiles(ui.rec.pts)) + ' so far</span></span></button>' :
+        (ui.rec ? '<button class="wact rec" data-act="walkrecview">' + svg(P.walk, '', 22) + '<span><b>Recording now</b><span class="small">' + fmtLen(recMiles()) + ' so far</span></span></button>' :
         '<button class="wact" data-act="walkstart">' + svg(P.walk, '', 22) + '<span><b>Start a walk</b><span class="small muted">Add waypoints as you go</span></span></button>') +
         '<button class="wact" data-act="walkdraw">' + svg(P.map, '', 22) + '<span><b>Draw one on the map</b><span class="small muted">Plan a route, or add one you\'ve done</span></span></button>' +
         '<label class="wact" for="gpxIn">' + svg(P.link, '', 22) + '<span><b>Import a GPX file</b><span class="small muted">From Strava, Komoot, AllTrails, OS Maps, Garmin…</span></span></label>' +
@@ -1213,7 +1213,11 @@
 
   // Route editor: tap the map to add points, drag to move, tap a point (or the line) to change it.
   function viewWalkRoute() {
-    return '<div class="checkview"><div id="routeMapEl"></div><div class="checktop"><button class="round" data-act="routecancel" aria-label="Cancel">' + svg(P.close) + '</button></div>' +
+    var rs = ui.wedit.results;
+    return '<div class="checkview"><div id="routeMapEl"></div><div class="routetop"><div class="row" style="gap:8px"><button class="round" data-act="routecancel" aria-label="Cancel">' + svg(P.close) + '</button>' +
+      '<form id="routeSearch" class="rsearch" role="search">' + svg(P.search, '', 18) + '<input id="routeQ" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search for a place or postcode" aria-label="Search the map" value="' + esc(ui.wedit.q || '') + '"></form>' +
+      '<button class="round" data-act="rlocate" aria-label="Go to where I am">' + svg(P.near) + '</button></div>' +
+      (rs ? '<div class="rresults">' + (rs.length ? rs.map(function (r, i) { return '<button data-rgo="' + i + '"><b>' + esc(r.name) + '</b><span class="small muted">' + esc(r.area) + '</span></button>'; }).join('') : '<p class="small muted">Nothing found. Try a town or postcode.</p>') + '<button class="linkbtn inline" data-act="rclear" style="padding:8px 12px">Close</button></div>' : '') + '</div>' +
       '<div class="checkcard routecard" id="routeCard">' + routeCardHtml() + '</div></div>';
   }
   function routeCardHtml() {
@@ -1227,12 +1231,13 @@
         (s > 0 && s < n - 1 ? '<button class="btn sm soft" data-act="rwayp">' + (isWay(p) ? 'Not a waypoint' : 'Make waypoint') + '</button>' : '') +
         (s > 0 ? '<button class="btn sm soft" data-act="rstart">Start here</button>' : '') +
         (s < n - 1 ? '<button class="btn sm soft" data-act="rend">Finish here</button>' : '') +
+        (s > 0 ? '<button class="btn sm soft" data-act="rback">Turn back here</button>' : '') +
         '<button class="btn sm danger" data-act="rdel">Delete point</button></div>' +
-        '<span class="small muted">' + (s > 0 ? '"Start here" removes everything before this point. ' : '') + (s < n - 1 ? '"Finish here" removes everything after it. ' : '') + 'Drag a point to move it.</span>' +
+        '<span class="small muted">' + (s > 0 ? '"Turn back here" retraces the route from this point to the start. ' : '') + (s > 0 ? '"Start here" removes everything before this point. ' : '') + (s < n - 1 ? '"Finish here" removes everything after it. ' : '') + 'Drag a point to move it.</span>' +
         '<div class="row"><button class="btn ghost" data-act="rdesel" style="flex:1">Done with this point</button></div>';
     }
     return head + '<span class="small muted">' + (n === 0 ? 'Tap the map where the walk starts.' : n === 1 ? 'Now tap where you go next. Keep tapping to add points; the last one is the finish.' : 'Tap the map to add the next point. Tap a point, or the line, to edit it, or drag it to move it.') + '</span>' +
-      '<div class="rbtns"><button class="btn sm soft" data-act="rundo"' + (e.undo.length ? '' : ' disabled') + '>Undo</button><button class="btn sm soft" data-act="rrev"' + (n > 1 ? '' : ' disabled') + '>Reverse direction</button><button class="btn sm soft" data-act="rfit"' + (n ? '' : ' disabled') + '>Show whole route</button></div>' +
+      '<div class="rbtns">' + (n > 1 ? '<button class="btn sm soft" data-act="rback">' + svg(P.back, '', 15) + 'Back the same way</button>' + (ptMiles(pts[0], pts[n - 1]) > 0.01 ? '<button class="btn sm soft" data-act="rloop">Join up to the start</button>' : '') : '') + '<button class="btn sm soft" data-act="rundo"' + (e.undo.length ? '' : ' disabled') + '>Undo</button><button class="btn sm soft" data-act="rrev"' + (n > 1 ? '' : ' disabled') + '>Reverse direction</button><button class="btn sm soft" data-act="rfit"' + (n ? '' : ' disabled') + '>Show whole route</button></div>' +
       '<div class="row"><button class="btn ghost" data-act="routecancel" style="flex:1">Cancel</button><button class="btn primary" data-act="routedone" style="flex:1"' + (n > 1 ? '' : ' disabled') + '>Done</button></div>';
   }
   var routeLayer = null;
@@ -1278,15 +1283,46 @@
     if (e.pts.length) fitRoute();
     else if (ui.here) routeMap.setView([ui.here.lat, ui.here.lng], 15);
     else routeMap.setView(v ? [v[0], v[1]] : [54.3, -2.5], v ? Math.max(v[2], 13) : 6);
-    if (ui.here) L.marker([ui.here.lat, ui.here.lng], { icon: L.divIcon({ className: 'vpin', html: '<div class="mepin" role="img" aria-label="You are here"></div>', iconSize: null }), interactive: false }).addTo(routeMap);
+    if (ui.here) routeMe = L.marker([ui.here.lat, ui.here.lng], { icon: L.divIcon({ className: 'vpin', html: '<div class="mepin" role="img" aria-label="You are here"></div>', iconSize: null }), interactive: false, zIndexOffset: 1200 }).addTo(routeMap);
+    if (!e.pts.length) routeLocate(true);
     routeMap.on('click', function (ev) {
       if (e.sel != null) { e.sel = null; routeChanged(); return; }
       routeSnap(); e.pts.push([ev.latlng.lat, ev.latlng.lng]); routeChanged();
     });
     routeDraw();
   }
+  var routeMe = null;
+  function routeLocate(zoom) {
+    getFix(function (c) {
+      if (!routeMap) return;
+      var ll = [c.latitude, c.longitude];
+      if (routeMe) routeMe.setLatLng(ll); else routeMe = L.marker(ll, { icon: L.divIcon({ className: 'vpin', html: '<div class="mepin" role="img" aria-label="You are here"></div>', iconSize: null }), interactive: false, zIndexOffset: 1200 }).addTo(routeMap);
+      if (zoom) routeMap.setView(ll, Math.max(routeMap.getZoom(), 16));
+    });
+  }
+  function rerenderRouteTop() { var t = $('app').querySelector('.routetop'); if (!t) return; var h = document.createElement('div'); h.innerHTML = viewWalkRoute(); t.replaceWith(h.querySelector('.routetop')); }
+  async function routeSearch(q) {
+    var e = ui.wedit; if (!e || !q) return;
+    e.q = q; e.results = null;
+    var c = routeMap ? routeMap.getCenter() : { lat: 54.3, lng: -2.5 };
+    try {
+      var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=en-GB&countrycodes=gb,ie&q=' + encodeURIComponent(q) + '&viewbox=' + (c.lng - 1) + ',' + (c.lat + 0.7) + ',' + (c.lng + 1) + ',' + (c.lat - 0.7);
+      var res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+      if (!res.ok) throw new Error('search service returned ' + res.status);
+      var data = await res.json();
+      e.results = data.map(function (d) { var parts = String(d.display_name || '').split(', '); return { name: d.name || parts[0], area: parts.slice(1, 4).join(', '), lat: +d.lat, lng: +d.lon, box: d.boundingbox }; });
+      if (e.results.length === 1) { goRouteResult(0); return; }
+    } catch (err) { console.warn(err); e.results = []; toast('Search isn\'t working right now'); }
+    rerenderRouteTop();
+  }
+  function goRouteResult(i) {
+    var e = ui.wedit, r = e && e.results && e.results[i]; if (!r || !routeMap) return;
+    var b = r.box && r.box.map(Number);
+    if (b && b.length === 4 && Math.abs(b[1] - b[0]) < 0.5) routeMap.fitBounds([[b[0], b[2]], [b[1], b[3]]], { maxZoom: 16, animate: false }); else routeMap.setView([r.lat, r.lng], 15);
+    e.results = null; rerenderRouteTop();
+  }
   function openRoute(pts, back) {
-    ui.wedit = { pts: JSON.parse(JSON.stringify(pts || [])), sel: null, undo: [], back: back };
+    ui.wedit = { pts: JSON.parse(JSON.stringify(pts || [])), sel: null, undo: [], back: back, q: '', results: null }; routeMe = null;
     ui.view = 'walkroute'; render();
   }
   function syncWpName() { var i = $('wpName'), e = ui.wedit; if (i && e && e.sel != null && e.pts[e.sel]) { var v = i.value.trim(); if (v) { e.pts[e.sel][2] = 1; e.pts[e.sel][3] = v; } else if (isWay(e.pts[e.sel])) e.pts[e.sel][3] = ''; } }
@@ -1296,6 +1332,22 @@
     if (a === 'rdesel') { e.sel = null; return routeChanged(); }
     if (a === 'rfit') { fitRoute(); return; }
     if (a === 'rundo') { if (e.undo.length) { e.pts = JSON.parse(e.undo.pop()); e.sel = null; } return routeChanged(); }
+    if (a === 'rback') {
+      var at = e.sel != null ? e.sel : e.pts.length - 1; if (at < 1) return;
+      routeSnap();
+      var out = e.pts.slice(0, at + 1), plain = function (p) { return [p[0], p[1]]; }, joined = false, back;
+      // If the route loops round and finishes near somewhere it passed earlier (a lake, a park), rejoin there and retrace from that point.
+      var end = out[out.length - 1], j = -1, bd = 1e9;
+      for (var i = 0; i < out.length - 2; i++) { var dd = ptMiles(out[i], end); if (dd < bd) { bd = dd; j = i; } }
+      var far = 0; if (j >= 0) for (var k = j; k < out.length; k++) far = Math.max(far, ptMiles(out[k], end));
+      if (j > 0 && bd < 0.15 && far > Math.max(0.1, bd * 3)) { back = out.slice(0, j + 1).reverse().map(plain); joined = true; }
+      else back = out.slice(0, -1).reverse().map(plain);
+      e.pts = out.concat(back); e.sel = null; routeChanged(); fitRoute();
+      toast((joined ? 'Joined back onto the route where the loop began, then back to the start: ' : 'Added the way back: ') + fmtLen(routeMiles(e.pts)) + ' in total'); return;
+    }
+    if (a === 'rloop') { if (e.pts.length < 2) return; routeSnap(); e.pts.push([e.pts[0][0], e.pts[0][1]]); e.sel = null; routeChanged(); return; }
+    if (a === 'rlocate') { routeLocate(true); return; }
+    if (a === 'rclear') { e.results = null; e.q = ''; rerenderRouteTop(); return; }
     if (a === 'rrev') { routeSnap(); e.pts.reverse(); e.sel = null; return routeChanged(); }
     var s = e.sel; if (s == null && ['rdel', 'rstart', 'rend', 'rwayp'].indexOf(a) >= 0) return;
     if (a === 'rdel') { routeSnap(); e.pts.splice(s, 1); e.sel = null; return routeChanged(); }
@@ -1341,8 +1393,8 @@
   }
   function recResume() {
     if (!ui.rec) { stopRecWatch(); return; }
-    if (ui.rec.auto && recWatch == null && navigator.geolocation) recWatch = navigator.geolocation.watchPosition(onRecPos, function () {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
-    if (!ui.rec.auto) stopRecWatch(true);
+    if (ui.rec.auto && !ui.rec.returning && recWatch == null && navigator.geolocation) recWatch = navigator.geolocation.watchPosition(onRecPos, function () {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+    if (!ui.rec.auto || ui.rec.returning) stopRecWatch(true);
     keepAwake();
     if (!recTimer) recTimer = setInterval(updateRec, 1000);
   }
@@ -1376,11 +1428,13 @@
       var r = ui.rec; if (!r) return;
       stopRecWatch();
       var mins = Math.max(1, Math.round((Date.now() - r.started) / 60000));
+      if (r.returning && r.pts.length > 1) r.pts = r.pts.concat(r.pts.slice(0, -1).reverse().map(function (p) { return [p[0], p[1]]; }));
       var d = new Date(r.started);
       ui.wform = newWalkForm({ kind: r.kind, status: 'done', walked_on: todayISO(), duration_min: mins, points: r.pts.slice(), source: 'recorded',
         name: (r.kind === 'run' ? 'Run' : 'Walk') + ' on ' + d.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + (d.getHours() < 12 ? 'morning' : d.getHours() < 17 ? 'afternoon' : 'evening') });
       ui.rec = null; saveRec(); go('walkform');
     };
+    if (ui.rec.returning) { done(); return; }
     getFix(function (c) { if (ui.rec) { var pts = ui.rec.pts, last = pts[pts.length - 1], here = [r5(c.latitude), r5(c.longitude)]; if (!last || ptMiles(last, here) > 0.005) pts.push(here); } done(); }, function () { if (ui.rec && ui.rec.pts.length < 2) return; done(); });
   }
   function viewWalkRec() {
@@ -1390,17 +1444,21 @@
     return '<div class="wrap page"><div class="topbar"><button class="round" data-act="back" aria-label="Back">' + svg(P.back) + '</button><h2>' + (r.kind === 'run' ? 'Recording run' : 'Recording walk') + '</h2><span style="width:44px"></span></div>' +
       '<div class="section walkhead"><div id="recMapEl" class="walkmap"></div>' +
       '<div class="wstats" id="recStats">' + recStatsHtml() + '</div>' +
-      '<div class="recbig"><button class="btn soft" data-act="recway">' + svg(P.plus, '', 18) + 'Waypoint</button><button class="btn primary" data-act="recfinish">Finish</button></div></div>' +
+      (r.returning ? '<div class="recbig"><button class="btn primary" data-act="recfinish">I\'m back: finish</button></div>' +
+        '<p class="small muted" style="margin:10px 0 0">Heading back the same way. Vouch will add the return route for you when you finish, so it doesn\'t need to follow you. The clock keeps running.</p><button class="linkbtn" data-act="recreturn">Not going back the same way after all</button>'
+      : '<div class="recbig"><button class="btn soft" data-act="recway">' + svg(P.plus, '', 18) + 'Waypoint</button><button class="btn primary" data-act="recfinish">Finish</button></div>' +
+        '<button class="btn ghost returnbtn" data-act="recreturn">' + svg(P.back, '', 18) + 'Head back the same way from here</button>') + '</div>' +
       '<div class="section stack"><h2>While you\'re out</h2>' +
       '<button class="dcat-main" data-act="recauto" aria-pressed="' + !!r.auto + '"><span class="dname">Draw my route as I go<span class="small muted" style="display:block">Follows you by GPS while Vouch is open. Off: just the points you add.</span></span><span class="tog" aria-hidden="true"></span></button>' +
       ('wakeLock' in navigator ? '<button class="dcat-main" data-act="recawake" aria-pressed="' + !!r.awake + '"><span class="dname">Keep the screen on<span class="small muted" style="display:block">Stops the phone locking, so the route keeps drawing. Uses more battery.</span></span><span class="tog" aria-hidden="true"></span></button>' : '') +
       '<p class="small muted">If your phone locks, Vouch pauses. Open it again and carry on: the line joins up from where you were. You can tidy the route when you finish.</p>' +
       '<button class="btn danger" data-act="recdiscard">' + (confirm ? 'Tap again to throw this walk away' : 'Discard') + '</button></div></div>';
   }
+  function recMiles() { return ui.rec ? routeMiles(ui.rec.pts) * (ui.rec.returning ? 2 : 1) : 0; }
   function recStatsHtml() {
     var r = ui.rec; if (!r) return '';
     var ways = r.pts.filter(isWay).length;
-    return '<div><b>' + fmtLen(routeMiles(r.pts)).replace(' mi', '') + '</b><span>miles</span></div><div><b>' + recElapsed() + '</b><span>time</span></div><div><b>' + ways + '</b><span>waypoint' + (ways === 1 ? '' : 's') + '</span></div>';
+    return '<div><b>' + fmtLen(recMiles()).replace(' mi', '') + '</b><span>' + (r.returning ? 'miles there and back' : 'miles') + '</span></div><div><b>' + recElapsed() + '</b><span>time</span></div><div><b>' + ways + '</b><span>waypoint' + (ways === 1 ? '' : 's') + '</span></div>';
   }
   var recLayer = null, recMe = null;
   function initRecMap() {
@@ -1431,7 +1489,7 @@
     bar.hidden = !show; if (!show) return;
     bar.classList.toggle('notabs', $('tabs').hidden);
     if (!bar.firstChild) bar.innerHTML = '<button class="recopen" data-act="walkrecview"><span class="recdot" aria-hidden="true"></span><span><b class="rtx"></b><span class="small rtm"></span></span></button><button class="btn sm" data-act="recway">Waypoint</button><button class="btn sm" data-act="recfinish">Finish</button>';
-    bar.querySelector('.rtx').textContent = 'Recording · ' + fmtLen(routeMiles(ui.rec.pts));
+    bar.querySelector('.rtx').textContent = (ui.rec.returning ? 'Heading back · ' : 'Recording · ') + fmtLen(recMiles());
     bar.querySelector('.rtm').textContent = recElapsed();
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && ui.rec) { wakeLock = null; keepAwake(); } });
@@ -1503,6 +1561,17 @@
     if (a === 'walkformroute') { syncWalkForm(); openRoute(ui.wform.points, 'walkform'); return; }
     if (a === 'recway') return recWaypoint();
     if (a === 'recfinish') return recFinish();
+    if (a === 'recreturn') {
+      if (!ui.rec.returning) {
+        getFix(function (c) {
+          if (!ui.rec) return;
+          var pts = ui.rec.pts, last = pts[pts.length - 1], here = [r5(c.latitude), r5(c.longitude)];
+          if (!last || ptMiles(last, here) > 0.005) pts.push(here);
+          ui.rec.returning = true; saveRec(); recResume(); render(); toast('Turning point saved. The way back will be added for you.');
+        });
+      } else { ui.rec.returning = false; saveRec(); recResume(); render(); }
+      return;
+    }
     if (a === 'recauto') { ui.rec.auto = !ui.rec.auto; saveRec(); recResume(); render(); return; }
     if (a === 'recawake') { ui.rec.awake = !ui.rec.awake; saveRec(); if (ui.rec.awake) keepAwake(); else letSleep(); render(); return; }
     if (a === 'recdiscard') {
@@ -1796,7 +1865,7 @@
     applyTheme();
     if (map && ui.view !== 'map') { saveView(); try { map.off(); map.stop(); map.remove(); } catch (e) { console.warn(e); } map = null; markerLayer = null; meMarker = null; tileLayer = null; }
     if (checkMap) { try { checkMap.remove(); } catch (e) {} checkMap = null; }
-    [walkMap, routeMap, recMap].forEach(function (m) { if (m) { try { m.remove(); } catch (e) {} } }); walkMap = routeMap = recMap = null; routeLayer = recLayer = recMe = null; recDrawn = 0;
+    [walkMap, routeMap, recMap].forEach(function (m) { if (m) { try { m.remove(); } catch (e) {} } }); walkMap = routeMap = recMap = null; routeLayer = recLayer = recMe = routeMe = null; recDrawn = 0;
     var v = ui.view, h;
     if (v === 'setup') h = viewSetup();
     else if (v === 'splash') h = viewSplash();
@@ -2182,6 +2251,7 @@
     if (d.place) { go('place', { place: d.place }); return; }
     if (d.walk) { go('walk', { walk: d.walk, walkFrom: ui.view }); return; }
     if (d.wtab) { ui.wtab = d.wtab; render(); return; }
+    if (d.rgo != null) { goRouteResult(Number(d.rgo)); return; }
     if (d.wkind || d.wstat || d.wdiff || d.wvis) {
       syncWalkForm(); var wf = ui.wform; if (!wf) return;
       if (d.wkind) wf.kind = d.wkind; if (d.wstat) { wf.status = d.wstat; if (wf.status === 'done' && !wf.walked_on) wf.walked_on = todayISO(); }
@@ -2273,7 +2343,7 @@
     if (a === 'walks') { ui.drawer = false; go('walks', { walksFrom: ui.view }); return; }
     if (a === 'walkstog') { ui.walksOff = !ui.walksOff; store('walksOff', ui.walksOff); render(); drawMarkers(); return; }
     if (/^(walk|rec)/.test(a)) { await walkAction(a); return; }
-    if (/^(r(del|start|end|wayp|desel|fit|undo|rev)|routecancel|routedone)$/.test(a)) { await routeAct(a); return; }
+    if (/^(r(del|start|end|wayp|desel|fit|undo|rev|back|loop|locate|clear)|routecancel|routedone)$/.test(a)) { await routeAct(a); return; }
     if (a === 'drawer') { ui.drawer = !ui.drawer; render(); var dt = document.querySelector(ui.drawer ? '#drawer .dcat-main' : '.drawer-tab'); if (dt) dt.focus(); return; }
     if (a === 'tovisit') { ui.tovisitOff = !ui.tovisitOff; if (ui.tovisitOff) ui.onlyToVisit = false; render(); return; }
     if (a === 'onlytovisit') { ui.onlyToVisit = !ui.onlyToVisit; render(); return; }
@@ -2525,6 +2595,7 @@
     }
     else if (id === 'searchForm') { var q = $('searchIn').value.trim(); if (q.length > 1) searchPlaces(q); }
     else if (id === 'walkForm') { await saveWalkForm(); }
+    else if (id === 'routeSearch') { var rq = $('routeQ'); if (rq) { rq.blur(); await routeSearch(rq.value.trim()); } }
     else if (id === 'placeForm') {
       var f = ui.add.form; ui.busy = true;
       var pc = readCat('pCat');
