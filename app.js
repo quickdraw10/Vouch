@@ -619,7 +619,7 @@
       '<aside class="drawer' + (ui.drawer ? ' open' : '') + '" id="drawer" aria-label="Filters"' + (ui.drawer ? '' : ' inert') + '><div class="drawer-in">' +
       '<button class="aboutrow mine-link" data-act="mine" style="margin:0 0 6px">' + svg(P.list, '', 20) + '<span><b>My places</b><span class="small muted">' + myReviews().length + ' rated · ' + toVisitPlaces().length + ' to visit</span></span>' + svg(P.chevR, '', 16) + '</button>' +
       '<button class="aboutrow mine-link" data-act="walks" style="margin:0 0 6px">' + svg(P.walk, '', 20) + '<span><b>Walks and runs</b><span class="small muted">' + (ui.rec ? 'Recording now' : myWalks('done').length + ' done · ' + myWalks('planned').length + ' for later') + '</span></span>' + svg(P.chevR, '', 16) + '</button>' +
-      '<div class="row between"><h2>Show on map</h2>' + (nOff ? '<button class="linkbtn" data-act="showall">Show all</button>' : '') + '</div>' +
+      '<div class="row between"><h2>Show on map</h2><span class="row" style="gap:14px">' + (allHidden() ? '' : '<button class="linkbtn" data-act="hideall">Hide all</button>') + (nOff || ui.walksOff ? '<button class="linkbtn" data-act="showall">Show all</button>' : '') + '</span></div>' +
       '<div class="dcat tvcat"><button class="dcat-main" data-act="tovisit" aria-pressed="' + !ui.tovisitOff + '"><span class="tile tvtile">' + svg(P.bookmark) + '</span><span class="dname">Places to visit <span class="small muted">' + toVisitPlaces().length + '</span></span><span class="tog" aria-hidden="true"></span></button>' +
       (!ui.tovisitOff ? '<div class="dsubs"><button class="pill" data-act="onlytovisit" aria-pressed="' + !!ui.onlyToVisit + '">Only places to visit</button></div>' : '') + '</div>' +
       (S.needsV9 ? '' : '<div class="dcat"><button class="dcat-main" data-act="walkstog" aria-pressed="' + !ui.walksOff + '"><span class="tile wtile">' + svg(P.walk) + '</span><span class="dname">Walks and runs <span class="small muted">' + visibleWalksCount() + '</span></span><span class="tog" aria-hidden="true"></span></button></div>') +
@@ -1026,6 +1026,7 @@
   var WALK_COLS = 'id,user_id,name,kind,status,difficulty,notes,line,distance_mi,source,visibility,walked_on,duration_min,created_at,updated_at';
   var DIFF = [null, 'Easy', 'Moderate', 'Hard', 'Very hard'];
   var walkMap = null, routeMap = null, recMap = null;
+  function allHidden() { return ui.tovisitOff && ui.walksOff && CATS.every(function (c) { return !ui.cats[c[0]]; }); }
   function visibleWalksCount() { return S.walks.filter(function (w) { return w.line && w.line.length > 1 && inScope({ user_id: w.user_id }); }).length; }
   function walk(id) { return S.walks.filter(function (w) { return w.id === id; })[0]; }
   function r5(x) { return Math.round(x * 1e5) / 1e5; }
@@ -1034,6 +1035,10 @@
   function fmtLen(m) { m = Number(m) || 0; return (m > 0 && m < 0.1 ? '0.1' : m < 10 ? m.toFixed(1) : Math.round(m)) + ' mi'; }
   function fmtDur(min) { if (!min && min !== 0) return ''; var h = Math.floor(min / 60), m = min % 60; return h ? h + ' h ' + String(m).padStart(2, '0') + ' min' : m + ' min'; }
   function isWay(p) { return !!p[2]; }
+  // Rough average speeds (mph) by difficulty: index 0 = not given. Walking about 3 mph on easy ground, slower on harder ground.
+  var PACE = { walk: [3, 3, 2.5, 2, 1.5], run: [6, 6, 5.5, 5, 4.5] };
+  function estMins(dist, diff, kind) { var mph = (PACE[kind] || PACE.walk)[diff || 0]; return dist > 0 ? Math.max(1, Math.round(dist / mph * 60 / 5) * 5) : 0; }
+  function estText(dist, diff, kind) { var m = estMins(dist, diff, kind); return m ? 'about ' + fmtDur(m) : ''; }
   function simplify(pts, maxN) {
     if (pts.length <= maxN) return pts.slice();
     var k = Math.cos(pts[0][0] * Math.PI / 180);
@@ -1065,7 +1070,11 @@
   function walkIcon(w) { return w && w.kind === 'run' ? P.run : P.walk; }
   function diffChip(d) { return d ? '<span class="dchip d' + d + '">' + DIFF[d] + '</span>' : ''; }
   function walkMeta(w) {
-    return [fmtLen(w.distance_mi), w.difficulty ? DIFF[w.difficulty] : '', w.status === 'planned' ? 'For later' : (w.walked_on ? fmtDate(w.walked_on) : '')].filter(Boolean).join(' · ');
+    return [fmtLen(w.distance_mi), w.duration_min ? fmtDur(w.duration_min) : (estMins(w.distance_mi, w.difficulty, w.kind) ? '~' + fmtDur(estMins(w.distance_mi, w.difficulty, w.kind)) + ' est.' : ''), w.difficulty ? DIFF[w.difficulty] : '', w.status === 'planned' ? 'For later' : (w.walked_on ? fmtDate(w.walked_on) : '')].filter(Boolean).join(' · ');
+  }
+  function estNote(diff, kind) {
+    var mph = (PACE[kind] || PACE.walk)[diff || 0];
+    return 'Estimates use an average ' + (kind === 'run' ? 'running' : 'walking') + ' pace of ' + mph + ' mph' + (diff ? ' for ' + DIFF[diff].toLowerCase() + ' routes' : ' (no difficulty set, so it assumes easy ground)') + ', without stops. Steep hills add more.';
   }
   function walkItem(w) {
     return '<button class="item" data-walk="' + w.id + '"><span class="tile wtile' + (w.status === 'planned' ? ' later' : '') + '">' + svg(walkIcon(w)) + '</span><span class="t"><span class="n">' + esc(w.name) + '</span><span class="small muted">' + esc(walkMeta(w)) + (w.user_id !== myId() ? ' · ' + esc(nameOf(w.user_id)) : '') + '</span></span>' + svg(P.chevR, 'chev', 16) + '</button>';
@@ -1108,7 +1117,8 @@
       '<div class="section walkhead"><div id="walkMapEl" class="walkmap" aria-label="Map of the route"></div>' +
       '<div class="catchips"><span class="catchip wchip">' + svg(walkIcon(w), '', 15) + (w.kind === 'run' ? 'Run' : 'Walk') + '</span>' + diffChip(w.difficulty) + '<span class="catchip' + (w.status === 'planned' ? ' later' : '') + '">' + statusTxt + '</span>' + (w.visibility === 'private' ? '<span class="catchip">Only you</span>' : '') + '</div>' +
       '<h1>' + esc(w.name) + '</h1>' +
-      '<div class="wstats"><div><b>' + fmtLen(w.distance_mi).replace(' mi', '') + '</b><span>miles</span></div>' + (w.duration_min ? '<div><b>' + fmtDur(w.duration_min) + '</b><span>time taken</span></div>' : '') + '<div><b>' + ways + '</b><span>waypoint' + (ways === 1 ? '' : 's') + '</span></div></div>' +
+      '<div class="wstats"><div><b>' + fmtLen(w.distance_mi).replace(' mi', '') + '</b><span>miles</span></div>' + (w.duration_min ? '<div><b>' + fmtDur(w.duration_min) + '</b><span>time taken</span></div>' : '<div><b>' + fmtDur(estMins(w.distance_mi, w.difficulty, w.kind)) + '</b><span>estimated time</span></div>') + '<div><b>' + ways + '</b><span>waypoint' + (ways === 1 ? '' : 's') + '</span></div></div>' +
+      '<p class="small muted esthint">' + (w.duration_min ? 'Estimated time for this route: ' + estText(w.distance_mi, w.difficulty, w.kind) + '. ' : '') + estNote(w.difficulty, w.kind) + '</p>' +
       (w.notes ? '<p class="rbody">' + esc(w.notes) + '</p>' : '') +
       (!own ? '<button class="person" data-person="' + w.user_id + '"><span class="' + avClass(w.user_id) + '">' + esc(avText(w.user_id)) + '</span><span class="pt"><span class="pn">' + esc(nameOf(w.user_id)) + '</span><span class="small muted">' + degLabel(w.user_id) + '</span></span></button>' : '') +
       '</div>' +
@@ -1116,11 +1126,23 @@
         '<button class="btn primary" data-act="walkroute">' + svg(P.map, '', 18) + 'Edit route, start and finish</button>' +
         '<button class="btn ghost" data-act="walkdetails">Edit name, difficulty and notes</button>' +
         '<button class="btn ghost" data-act="walkstatus">' + (w.status === 'planned' ? 'I\'ve done it' : 'Move to walks for later') + '</button>' +
-        '<button class="btn ghost" data-act="walkgpx">Export as a GPX file</button>' +
         '<button class="btn danger" data-act="walkdel">' + (confirmDel ? 'Tap again to delete this ' + (w.kind === 'run' ? 'run' : 'walk') : 'Delete') + '</button></div>'
-      : '<div class="section stack"><button class="btn primary" data-act="walkcopy">' + svg(P.bookmark, '', 18) + 'Save to my walks for later</button><button class="btn ghost" data-act="walkgpx">Export as a GPX file</button></div>') +
+      : '<div class="section stack"><button class="btn primary" data-act="walkcopy">' + svg(P.bookmark, '', 18) + 'Save to my walks for later</button></div>') +
+      exportSection(w) +
       (first ? '<div class="section"><h2>Getting to the start</h2>' + gettingThere({ lat: first[0], lng: first[1], name: w.name }, w.name + ' starts here: https://www.google.com/maps/search/?api=1&query=' + first[0] + ',' + first[1]) + '</div>' : '') +
       '</div>';
+  }
+  var EXPORT_APPS = [
+    ['Komoot', 'In the app: Profile, Saved routes, Import, then Import a file. (Or Completed activities for one you\'ve done.)', 'https://www.komoot.com/'],
+    ['OS Maps', 'In the app: Routes tab, the + button, then Import GPX. On the website: My Routes, then Import GPX.', 'https://explore.osmaps.com/'],
+    ['AllTrails', 'In the app: Saved, Custom routes, the ••• menu, then Upload route.', 'https://www.alltrails.com/'],
+    ['Strava', 'On the website: Dashboard, My Routes, Create New Route, then upload the file.', 'https://www.strava.com/dashboard'],
+    ['Garmin Connect', 'On the website: Training & Planning, Courses, then Import. It can then go to your watch.', 'https://connect.garmin.com/modern/courses']
+  ];
+  function exportSection(w) {
+    return '<div class="section"><h2>Send to another app</h2><p class="small muted" style="margin-top:0">Save the route as a GPX file, then import it into your app. On a phone, the share button can send it straight to an app that accepts GPX files, or save it to Files so you can pick it from the app.</p>' +
+      '<button class="btn primary" data-act="walkgpx" style="width:100%">' + svg(P.share, '', 18) + 'Save or share the GPX file</button>' +
+      '<div class="expapps">' + EXPORT_APPS.map(function (x) { return '<div class="expapp"><div><b>' + x[0] + '</b><span class="small muted">' + x[1] + '</span></div><a class="mapchk" href="' + x[2] + '" target="_blank" rel="noopener">Open</a></div>'; }).join('') + '</div></div>';
   }
   function wpIcon(cls, label) { return L.divIcon({ className: 'vpin', html: '<div class="wp ' + cls + '">' + (label || '') + '</div>', iconSize: null }); }
   function drawRoute(m, pts, opts) {
@@ -1177,7 +1199,7 @@
     var title = f.id ? 'Edit details' : f.source === 'recorded' ? 'Save your walk' : f.source === 'gpx' ? 'Imported route' : 'New walk';
     return '<div class="wrap page"><div class="topbar"><button class="round" data-act="back" aria-label="Back">' + svg(P.back) + '</button><h2>' + title + '</h2><span style="width:44px"></span></div>' +
       '<form id="walkForm" class="stack section">' +
-      '<div class="checkrow">' + svg(walkIcon(f), '', 18) + '<span class="small"><b>' + fmtLen(len) + '</b> · ' + np + ' point' + (np === 1 ? '' : 's') + '</span><button type="button" class="mapchk" data-act="walkformroute">' + svg(P.map, '', 16) + (np ? 'Edit route' : 'Draw route') + '</button></div>' +
+      '<div class="checkrow">' + svg(walkIcon(f), '', 18) + '<span class="small"><b>' + fmtLen(len) + '</b>' + (len > 0 ? ' · ' + estText(len, f.difficulty, f.kind) + ' (estimated)' : ' · ' + np + ' point' + (np === 1 ? '' : 's')) + '</span><button type="button" class="mapchk" data-act="walkformroute">' + svg(P.map, '', 16) + (np ? 'Edit route' : 'Draw route') + '</button></div>' +
       '<label for="wName" class="lbl-t">Name</label><input id="wName" class="field" maxlength="120" required placeholder="e.g. Kinder Scout loop" value="' + esc(f.name) + '">' +
       '<span class="lbl-t">Type</span>' + seg('wkind', f.kind, [['walk', 'Walk'], ['run', 'Run']], 'Walk or run') +
       '<span class="lbl-t">Status</span>' + seg('wstat', f.status, [['done', 'I\'ve done it'], ['planned', 'Saving for later']], 'Done or for later') +
@@ -1222,7 +1244,8 @@
   }
   function routeCardHtml() {
     var e = ui.wedit, pts = e.pts, n = pts.length, s = e.sel;
-    var head = '<div class="row between"><b class="cn">' + fmtLen(routeMiles(pts)) + '</b><span class="small muted">' + n + ' point' + (n === 1 ? '' : 's') + '</span></div>';
+    var rm = routeMiles(pts);
+    var head = '<div class="row between"><b class="cn">' + fmtLen(rm) + (rm > 0 ? ' <span class="small muted" style="font-weight:500">· ' + estText(rm, e.diff, e.kind) + ' (est.)</span>' : '') + '</b><span class="small muted">' + n + ' point' + (n === 1 ? '' : 's') + '</span></div>';
     if (s != null && pts[s]) {
       var p = pts[s], what = s === 0 ? 'Start' : s === n - 1 ? 'Finish' : isWay(p) ? 'Waypoint' : 'Point on the route';
       return head + '<span class="eyebrow">' + what + ' · point ' + (s + 1) + ' of ' + n + '</span>' +
@@ -1322,7 +1345,8 @@
     e.results = null; rerenderRouteTop();
   }
   function openRoute(pts, back) {
-    ui.wedit = { pts: JSON.parse(JSON.stringify(pts || [])), sel: null, undo: [], back: back, q: '', results: null }; routeMe = null;
+    var src = back === 'walkform' ? ui.wform : walk(ui.walk);
+    ui.wedit = { pts: JSON.parse(JSON.stringify(pts || [])), sel: null, undo: [], back: back, q: '', results: null, diff: src ? src.difficulty : null, kind: src ? src.kind : 'walk' }; routeMe = null;
     ui.view = 'walkroute'; render();
   }
   function syncWpName() { var i = $('wpName'), e = ui.wedit; if (i && e && e.sel != null && e.pts[e.sel]) { var v = i.value.trim(); if (v) { e.pts[e.sel][2] = 1; e.pts[e.sel][3] = v; } else if (isWay(e.pts[e.sel])) e.pts[e.sel][3] = ''; } }
@@ -2347,7 +2371,8 @@
     if (a === 'drawer') { ui.drawer = !ui.drawer; render(); var dt = document.querySelector(ui.drawer ? '#drawer .dcat-main' : '.drawer-tab'); if (dt) dt.focus(); return; }
     if (a === 'tovisit') { ui.tovisitOff = !ui.tovisitOff; if (ui.tovisitOff) ui.onlyToVisit = false; render(); return; }
     if (a === 'onlytovisit') { ui.onlyToVisit = !ui.onlyToVisit; render(); return; }
-    if (a === 'showall') { ui.tovisitOff = false; ui.onlyToVisit = false; CATS.forEach(function (c) { ui.cats[c[0]] = true; }); ui.subs = {}; ui.indie = false; ui.work = true; ui.leisure = true; ui.group = ''; render(); return; }
+    if (a === 'hideall') { CATS.forEach(function (c) { ui.cats[c[0]] = false; }); ui.tovisitOff = true; ui.onlyToVisit = false; ui.walksOff = true; store('walksOff', true); render(); drawMarkers(); toast('Everything hidden. Tap what you want to see.'); return; }
+    if (a === 'showall') { ui.walksOff = false; store('walksOff', false); ui.tovisitOff = false; ui.onlyToVisit = false; CATS.forEach(function (c) { ui.cats[c[0]] = true; }); ui.subs = {}; ui.indie = false; ui.work = true; ui.leisure = true; ui.group = ''; render(); return; }
     if (a === 'about') { ui.aboutFrom = ui.view; ui.aboutFirst = false; go('about'); return; }
     if (a === 'aboutback') {
       var from = ui.aboutFrom;
