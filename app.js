@@ -87,6 +87,8 @@
   var P = {
     tag: '<path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.2"/>',
     back: '<path d="M15 5l-7 7 7 7"/>',
+    walk: '<circle cx="13" cy="4.2" r="1.8"/><path d="M10 21l2.2-6.5 2.8 2.5V21M8.5 12.5l2.2-4.2 3.1 1.6 2.7 2.6M10.7 8.3L9.3 14.5"/>',
+    run: '<circle cx="15" cy="4.2" r="1.8"/><path d="M6 20.5l3.5-.5 2-3.5M13.5 21l.7-4.5-3.2-2.5 1.5-5 3.5 3 3 .8M12.5 9L8.6 9.8 7 12.5"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     share: '<path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
     near: '<path d="M21 3L3 10.5l7.5 3 3 7.5L21 3z"/>',
@@ -114,7 +116,7 @@
 
   // ---------- State ----------
   var sb = null;
-  var S = { session: null, me: null, friends: [], following: [], followers: [], saves: [], needsUpdate: false, places: [], reviews: [], tips: [], best: [], photos: [], notes: {}, groups: [], members: [], people: {}, links: [], needsLinks: false, needsCats: false, needsV6: false, silenced: [], needsV7: false, isAdmin: false, mySugg: [], inbox: [], hygiene: {}, needsV8: false };
+  var S = { session: null, me: null, friends: [], following: [], followers: [], saves: [], needsUpdate: false, places: [], reviews: [], tips: [], best: [], photos: [], walks: [], notes: {}, groups: [], members: [], people: {}, links: [], needsLinks: false, needsCats: false, needsV6: false, silenced: [], needsV7: false, isAdmin: false, mySugg: [], inbox: [], hygiene: {}, needsV8: false };
   var ui = {
     view: 'loading', place: null, person: null, cats: {}, subs: {}, drawer: false, deg: 1, indie: false, work: true, leisure: true, group: '',
     mf: null, rate: null, add: null, email: '', mode: 'signin', recovery: false, busy: false, confirm: null, here: null, sheetClosed: false
@@ -323,8 +325,10 @@
     S.reviews = res[3].data; S.tips = res[4].data; S.best = res[5].data; S.photos = res[6].data;
     S.notes = {}; res[7].data.forEach(function (n) { S.notes[n.place_id] = n.body; });
     S.groups = res[8].data; S.members = res[9].data;
+    var wk; try { wk = await sb.from('walks').select(WALK_COLS).order('created_at', { ascending: false }); } catch (e) { wk = { error: e }; }
+    S.needsV9 = !!wk.error; S.walks = wk.error ? [] : (wk.data || []);
     var ids = {};
-    S.friends.concat(S.following, S.followers, S.reviews.map(function (r) { return r.user_id; }), S.tips.map(function (t) { return t.user_id; }), S.best.map(function (b) { return b.user_id; }), S.photos.map(function (p) { return p.user_id; }))
+    S.friends.concat(S.following, S.followers, S.reviews.map(function (r) { return r.user_id; }), S.tips.map(function (t) { return t.user_id; }), S.best.map(function (b) { return b.user_id; }), S.photos.map(function (p) { return p.user_id; }), S.walks.map(function (w) { return w.user_id; }))
       .forEach(function (id) { if (id && id !== uid) ids[id] = 1; });
     await loadPeople(Object.keys(ids));
     store('theme', S.me.theme);
@@ -381,6 +385,9 @@
     if (fresh.length) toast('New friend request from ' + nameOf(fresh[0]));
   }
   setInterval(checkRequests, 45000);
+  ui.walksOff = !!store('walksOff');
+  ui.rec = store('walkrec') || null;
+  if (ui.rec) setTimeout(recResume, 1500);
   // Keeps the app, map areas and photos on the phone so repeat visits use little or no data.
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn(e); }); }); }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) checkRequests(); });
@@ -565,6 +572,7 @@
     if (S.needsV6) u.push('006_silence_experience.sql');
     if (S.needsV7) u.push('007_suggestions.sql');
     if (S.needsV8) u.push('008_food_hygiene.sql');
+    if (S.needsV9) u.push('009_walks.sql');
     return u;
   }
   // Search results shown on the map: places already on Vouch, then new ones.
@@ -610,9 +618,11 @@
     var drawer = '<div class="drawerwrap"><button class="drawer-tab' + (ui.drawer ? ' open' : '') + '" data-act="drawer" aria-expanded="' + ui.drawer + '" aria-controls="drawer" aria-label="' + (ui.drawer ? 'Hide filters' : 'Show filters') + '">' + svg(P.filter, '', 18) + (nOff ? '<span class="dot">' + nOff + '</span>' : '') + svg(ui.drawer ? P.chevL : P.chevR, '', 14) + '</button>' +
       '<aside class="drawer' + (ui.drawer ? ' open' : '') + '" id="drawer" aria-label="Filters"' + (ui.drawer ? '' : ' inert') + '><div class="drawer-in">' +
       '<button class="aboutrow mine-link" data-act="mine" style="margin:0 0 6px">' + svg(P.list, '', 20) + '<span><b>My places</b><span class="small muted">' + myReviews().length + ' rated · ' + toVisitPlaces().length + ' to visit</span></span>' + svg(P.chevR, '', 16) + '</button>' +
+      '<button class="aboutrow mine-link" data-act="walks" style="margin:0 0 6px">' + svg(P.walk, '', 20) + '<span><b>Walks and runs</b><span class="small muted">' + (ui.rec ? 'Recording now' : myWalks('done').length + ' done · ' + myWalks('planned').length + ' for later') + '</span></span>' + svg(P.chevR, '', 16) + '</button>' +
       '<div class="row between"><h2>Show on map</h2>' + (nOff ? '<button class="linkbtn" data-act="showall">Show all</button>' : '') + '</div>' +
       '<div class="dcat tvcat"><button class="dcat-main" data-act="tovisit" aria-pressed="' + !ui.tovisitOff + '"><span class="tile tvtile">' + svg(P.bookmark) + '</span><span class="dname">Places to visit <span class="small muted">' + toVisitPlaces().length + '</span></span><span class="tog" aria-hidden="true"></span></button>' +
       (!ui.tovisitOff ? '<div class="dsubs"><button class="pill" data-act="onlytovisit" aria-pressed="' + !!ui.onlyToVisit + '">Only places to visit</button></div>' : '') + '</div>' +
+      (S.needsV9 ? '' : '<div class="dcat"><button class="dcat-main" data-act="walkstog" aria-pressed="' + !ui.walksOff + '"><span class="tile wtile">' + svg(P.walk) + '</span><span class="dname">Walks and runs <span class="small muted">' + visibleWalksCount() + '</span></span><span class="tog" aria-hidden="true"></span></button></div>') +
       CATS.map(function (k) {
         var on = ui.cats[k[0]], subs = SUBS[k[0]];
         return '<div class="dcat"><button class="dcat-main" data-cat="' + k[0] + '" aria-pressed="' + on + '"><span class="tile c-' + k[0] + '">' + svg(ICON[k[0]]) + '</span><span class="dname">' + k[1] + '</span><span class="tog" aria-hidden="true"></span></button>' +
@@ -747,6 +757,7 @@
       [P.bookmark, 'Save for later', 'Add a friend\'s pick to your map, then rate it when you\'ve been.', 'map', 'Tap any pin, then Add to my map'],
       [P.tag, 'Tips', 'Avoid the table by the door. Ask for the lunch menu. Loyalty schemes.', 'map', 'Tap any pin, then Add a tip'],
       [P.tag, 'Food hygiene ratings', 'Places that serve or sell food show their official Food Standards Agency rating and inspection date, added automatically.', 'map', 'Open a pub, café or restaurant'],
+      [P.walk, 'Walks and runs', 'Record a walk with Start, Add waypoint and Finish, draw one on the map, or import a GPX file from Strava, Komoot or AllTrails. Give it a difficulty, see the miles, and save friends\' walks for later.', 'walks', ''],
       [P.globe, 'Website and social', 'Add a place\'s website or Instagram, or link your own post.', 'map', 'Tap any pin, then Add a link'],
       [P.near, 'Directions', 'Open in Apple Maps, Google Maps or Waze, or send it on WhatsApp.', 'map', 'Tap any pin, then see Getting there'],
       [P.friends, 'Friends you approve', 'New requests wait in To be approved until you say yes. Silence a friend to hide their reviews without unfriending.', 'friends:requests', ''],
@@ -994,6 +1005,7 @@
       (!f ?
         '<form id="searchForm" class="stack section"><label for="searchIn" class="lbl-t">' + (browse ? 'What are you looking for?' : 'Which place are you rating?') + '</label><div class="row"><input id="searchIn" class="field" type="search" enterkeyhint="search" placeholder="Name and town, e.g. Forno Bakery Leeds" value="' + esc(a.q) + '"><button class="round" type="submit" aria-label="Search">' + svg(P.search) + '</button></div>' +
         '<span class="small muted">Searches near where your map is. Add a town to search somewhere else.</span></form>' +
+        (!browse && !a.q ? '<button class="aboutrow mine-link" data-act="walks" style="margin-bottom:12px">' + svg(P.walk, '', 20) + '<span><b>Adding a walk or run?</b><span class="small muted">Record one, draw it on the map or import a GPX file</span></span>' + svg(P.chevR, '', 16) + '</button>' : '') +
         (a.searching ? '<p class="empty">Searching…</p>' : '') +
         (browse && !a.searching && (results || existing) ? '<button class="btn soft showmap" data-act="searchmap">' + svg(P.map, '', 18) + 'Show these on the map</button>' : '') +
         (existing ? '<div class="section"><span class="eyebrow">Already on Vouch</span><div class="list">' + existing + '</div></div>' : '') +
@@ -1006,6 +1018,526 @@
         '<label class="check"><input id="pIndie" type="checkbox"' + (f.independent ? ' checked' : '') + '>Independent business (not a chain)</label>' +
         '<button class="btn primary" type="submit"' + (ui.busy ? ' disabled' : '') + '>Next: rate it</button><button class="btn soft" type="button" data-act="unpick">Back to search</button></form>') +
       '</div>';
+  }
+
+  // ---------- Walks and runs ----------
+  // A walk's route is a list of points [lat, lng]; a waypoint has two more values: [lat, lng, 1, "name"].
+  // The start and finish are simply the first and last points.
+  var WALK_COLS = 'id,user_id,name,kind,status,difficulty,notes,line,distance_mi,source,visibility,walked_on,duration_min,created_at,updated_at';
+  var DIFF = [null, 'Easy', 'Moderate', 'Hard', 'Very hard'];
+  var walkMap = null, routeMap = null, recMap = null;
+  function visibleWalksCount() { return S.walks.filter(function (w) { return w.line && w.line.length > 1 && inScope({ user_id: w.user_id }); }).length; }
+  function walk(id) { return S.walks.filter(function (w) { return w.id === id; })[0]; }
+  function r5(x) { return Math.round(x * 1e5) / 1e5; }
+  function ptMiles(a, b) { return miles({ lat: a[0], lng: a[1] }, { lat: b[0], lng: b[1] }); }
+  function routeMiles(pts) { var t = 0; for (var i = 1; i < pts.length; i++) t += ptMiles(pts[i - 1], pts[i]); return t; }
+  function fmtLen(m) { m = Number(m) || 0; return (m > 0 && m < 0.1 ? '0.1' : m < 10 ? m.toFixed(1) : Math.round(m)) + ' mi'; }
+  function fmtDur(min) { if (!min && min !== 0) return ''; var h = Math.floor(min / 60), m = min % 60; return h ? h + ' h ' + String(m).padStart(2, '0') + ' min' : m + ' min'; }
+  function isWay(p) { return !!p[2]; }
+  function simplify(pts, maxN) {
+    if (pts.length <= maxN) return pts.slice();
+    var k = Math.cos(pts[0][0] * Math.PI / 180);
+    function off(p, a, b) {
+      var x = p[1] * k, y = p[0], x1 = a[1] * k, y1 = a[0], dx = b[1] * k - x1, dy = b[0] - y1, L = dx * dx + dy * dy;
+      var t = L ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / L)) : 0;
+      var ex = x1 + t * dx - x, ey = y1 + t * dy - y; return Math.sqrt(ex * ex + ey * ey);
+    }
+    function dp(eps) {
+      var keep = []; keep[0] = keep[pts.length - 1] = true;
+      pts.forEach(function (p, i) { if (isWay(p)) keep[i] = true; });
+      var stack = [[0, pts.length - 1]];
+      while (stack.length) {
+        var s = stack.pop(), best = -1, bi = -1;
+        for (var i = s[0] + 1; i < s[1]; i++) { var d = off(pts[i], pts[s[0]], pts[s[1]]); if (d > best) { best = d; bi = i; } }
+        if (bi > 0 && best > eps) { keep[bi] = true; stack.push([s[0], bi], [bi, s[1]]); }
+      }
+      return pts.filter(function (p, i) { return keep[i]; });
+    }
+    var eps = 0.00002, out = dp(eps);
+    while (out.length > maxN && eps < 1) { eps *= 1.6; out = dp(eps); }
+    return out;
+  }
+  function mapLine(pts) { return simplify(pts, 120).map(function (p) { return [r5(p[0]), r5(p[1])]; }); }
+  function cssVar(n, fb) { var v = getComputedStyle(document.documentElement).getPropertyValue(n).trim(); return v || fb; }
+  function myWalks(status) { return S.walks.filter(function (w) { return w.user_id === myId() && w.status === status; }); }
+  function friendsWalks() { return S.walks.filter(function (w) { return w.user_id !== myId() && inScope({ user_id: w.user_id }); }); }
+  function visibleWalks() { return ui.walksOff ? [] : S.walks.filter(function (w) { return w.line && w.line.length > 1 && inScope({ user_id: w.user_id }); }); }
+  function walkIcon(w) { return w && w.kind === 'run' ? P.run : P.walk; }
+  function diffChip(d) { return d ? '<span class="dchip d' + d + '">' + DIFF[d] + '</span>' : ''; }
+  function walkMeta(w) {
+    return [fmtLen(w.distance_mi), w.difficulty ? DIFF[w.difficulty] : '', w.status === 'planned' ? 'For later' : (w.walked_on ? fmtDate(w.walked_on) : '')].filter(Boolean).join(' · ');
+  }
+  function walkItem(w) {
+    return '<button class="item" data-walk="' + w.id + '"><span class="tile wtile' + (w.status === 'planned' ? ' later' : '') + '">' + svg(walkIcon(w)) + '</span><span class="t"><span class="n">' + esc(w.name) + '</span><span class="small muted">' + esc(walkMeta(w)) + (w.user_id !== myId() ? ' · ' + esc(nameOf(w.user_id)) : '') + '</span></span>' + svg(P.chevR, 'chev', 16) + '</button>';
+  }
+  function walksNeedUpdate() {
+    return '<div class="section"><h2>One more step</h2><p class="small muted">Walks need database update 9. Open <b>supabase/009_walks.sql</b> on GitHub, click Raw, copy it all, paste it into the Supabase SQL Editor and press Run.</p></div>';
+  }
+  function viewWalks() {
+    var tab = ui.wtab || 'done';
+    var lists = { done: myWalks('done'), planned: myWalks('planned'), friends: friendsWalks() };
+    var empty = { done: 'Walks and runs you\'ve done will appear here. Record one as you go, draw it on the map, or import a GPX file.', planned: 'Save walks for later: draw one you fancy, import a route, or save a friend\'s walk.', friends: 'Walks your friends share will appear here, and on the map.' };
+    var list = lists[tab];
+    return '<div class="wrap page"><div class="topbar"><button class="round" data-act="back" aria-label="Back">' + svg(P.back) + '</button><h2>Walks and runs</h2><span style="width:44px"></span></div>' +
+      (S.needsV9 ? walksNeedUpdate() :
+      '<div class="section"><div class="wactions">' +
+        (ui.rec ? '<button class="wact rec" data-act="walkrecview">' + svg(P.walk, '', 22) + '<span><b>Recording now</b><span class="small">' + fmtLen(routeMiles(ui.rec.pts)) + ' so far</span></span></button>' :
+        '<button class="wact" data-act="walkstart">' + svg(P.walk, '', 22) + '<span><b>Start a walk</b><span class="small muted">Add waypoints as you go</span></span></button>') +
+        '<button class="wact" data-act="walkdraw">' + svg(P.map, '', 22) + '<span><b>Draw one on the map</b><span class="small muted">Plan a route, or add one you\'ve done</span></span></button>' +
+        '<label class="wact" for="gpxIn">' + svg(P.link, '', 22) + '<span><b>Import a GPX file</b><span class="small muted">From Strava, Komoot, AllTrails, OS Maps, Garmin…</span></span></label>' +
+        '<input id="gpxIn" class="vh" type="file"></div></div>' +
+      '<div class="section"><div class="segwide" role="group" aria-label="Which walks"><button data-wtab="done" aria-pressed="' + (tab === 'done') + '">Done · ' + lists.done.length + '</button><button data-wtab="planned" aria-pressed="' + (tab === 'planned') + '">For later · ' + lists.planned.length + '</button><button data-wtab="friends" aria-pressed="' + (tab === 'friends') + '">Friends · ' + lists.friends.length + '</button></div>' +
+      (list.length ? '<div class="list" style="margin-top:8px">' + list.map(walkItem).join('') + '</div>' : '<p class="small muted" style="margin:12px 2px 2px">' + empty[tab] + '</p>') + '</div>') +
+      '</div>';
+  }
+  async function ensurePoints(w) {
+    if (w.points) return w.points;
+    var r = await sb.from('walks').select('points').eq('id', w.id).single();
+    if (r.error) { fail(r.error, 'Could not load the route'); return w.line || []; }
+    w.points = r.data.points || [];
+    return w.points;
+  }
+  function viewWalk() {
+    var w = walk(ui.walk); if (!w) { ui.view = 'walks'; return viewWalks(); }
+    var own = w.user_id === myId(), pts = w.points || w.line || [];
+    var ways = pts.filter(isWay).length;
+    var first = pts[0];
+    var statusTxt = w.status === 'planned' ? 'Saved for later' : (w.walked_on ? (w.kind === 'run' ? 'Ran ' : 'Walked ') + fmtDate(w.walked_on) : 'Done');
+    var confirmDel = ui.confirm === 'walkdel:' + w.id;
+    return '<div class="wrap page"><div class="topbar"><button class="round" data-act="back" aria-label="Back">' + svg(P.back) + '</button><h2>' + (w.kind === 'run' ? 'Run' : 'Walk') + '</h2><span style="width:44px"></span></div>' +
+      '<div class="section walkhead"><div id="walkMapEl" class="walkmap" aria-label="Map of the route"></div>' +
+      '<div class="catchips"><span class="catchip wchip">' + svg(walkIcon(w), '', 15) + (w.kind === 'run' ? 'Run' : 'Walk') + '</span>' + diffChip(w.difficulty) + '<span class="catchip' + (w.status === 'planned' ? ' later' : '') + '">' + statusTxt + '</span>' + (w.visibility === 'private' ? '<span class="catchip">Only you</span>' : '') + '</div>' +
+      '<h1>' + esc(w.name) + '</h1>' +
+      '<div class="wstats"><div><b>' + fmtLen(w.distance_mi).replace(' mi', '') + '</b><span>miles</span></div>' + (w.duration_min ? '<div><b>' + fmtDur(w.duration_min) + '</b><span>time taken</span></div>' : '') + '<div><b>' + ways + '</b><span>waypoint' + (ways === 1 ? '' : 's') + '</span></div></div>' +
+      (w.notes ? '<p class="rbody">' + esc(w.notes) + '</p>' : '') +
+      (!own ? '<button class="person" data-person="' + w.user_id + '"><span class="' + avClass(w.user_id) + '">' + esc(avText(w.user_id)) + '</span><span class="pt"><span class="pn">' + esc(nameOf(w.user_id)) + '</span><span class="small muted">' + degLabel(w.user_id) + '</span></span></button>' : '') +
+      '</div>' +
+      (own ? '<div class="section stack">' +
+        '<button class="btn primary" data-act="walkroute">' + svg(P.map, '', 18) + 'Edit route, start and finish</button>' +
+        '<button class="btn ghost" data-act="walkdetails">Edit name, difficulty and notes</button>' +
+        '<button class="btn ghost" data-act="walkstatus">' + (w.status === 'planned' ? 'I\'ve done it' : 'Move to walks for later') + '</button>' +
+        '<button class="btn ghost" data-act="walkgpx">Export as a GPX file</button>' +
+        '<button class="btn danger" data-act="walkdel">' + (confirmDel ? 'Tap again to delete this ' + (w.kind === 'run' ? 'run' : 'walk') : 'Delete') + '</button></div>'
+      : '<div class="section stack"><button class="btn primary" data-act="walkcopy">' + svg(P.bookmark, '', 18) + 'Save to my walks for later</button><button class="btn ghost" data-act="walkgpx">Export as a GPX file</button></div>') +
+      (first ? '<div class="section"><h2>Getting to the start</h2>' + gettingThere({ lat: first[0], lng: first[1], name: w.name }, w.name + ' starts here: https://www.google.com/maps/search/?api=1&query=' + first[0] + ',' + first[1]) + '</div>' : '') +
+      '</div>';
+  }
+  function wpIcon(cls, label) { return L.divIcon({ className: 'vpin', html: '<div class="wp ' + cls + '">' + (label || '') + '</div>', iconSize: null }); }
+  function drawRoute(m, pts, opts) {
+    opts = opts || {};
+    var lay = L.layerGroup().addTo(m);
+    if (pts.length > 1) L.polyline(pts.map(function (p) { return [p[0], p[1]]; }), { color: cssVar('--primary', '#102347'), weight: 5, opacity: 0.9, dashArray: opts.dashed ? '8 8' : null }).addTo(lay);
+    var n = 0;
+    pts.forEach(function (p, i) { if (isWay(p) && i > 0 && i < pts.length - 1) { n++; L.marker([p[0], p[1]], { icon: wpIcon('mid', n), title: p[3] || 'Waypoint ' + n, interactive: false }).addTo(lay); } });
+    if (pts.length) L.marker([pts[0][0], pts[0][1]], { icon: wpIcon('start', 'S'), title: 'Start', interactive: false, zIndexOffset: 900 }).addTo(lay);
+    if (pts.length > 1) L.marker([pts[pts.length - 1][0], pts[pts.length - 1][1]], { icon: wpIcon('end', 'F'), title: 'Finish', interactive: false, zIndexOffset: 800 }).addTo(lay);
+    return lay;
+  }
+  function baseMap(el, opts) {
+    var m = L.map(el, Object.assign({ zoomControl: false, attributionControl: true }, opts || {}));
+    L.tileLayer(tileUrl(), { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(m);
+    return m;
+  }
+  function fitPts(m, pts, pad) {
+    if (pts.length > 1) m.fitBounds(L.latLngBounds(pts.map(function (p) { return [p[0], p[1]]; })), { padding: [pad || 30, pad || 30], maxZoom: 17, animate: false });
+    else if (pts.length) m.setView([pts[0][0], pts[0][1]], 16);
+  }
+  async function initWalkMap() {
+    var w = walk(ui.walk); if (!w || !$('walkMapEl')) return;
+    walkMap = baseMap('walkMapEl', { dragging: true, scrollWheelZoom: false });
+    var pts = w.points || w.line || [];
+    var lay = drawRoute(walkMap, pts, { dashed: w.status === 'planned' });
+    fitPts(walkMap, pts);
+    if (!w.points) {
+      var full = await ensurePoints(w);
+      if (walkMap && ui.view === 'walk' && ui.walk === w.id) {
+        walkMap.removeLayer(lay); drawRoute(walkMap, full, { dashed: w.status === 'planned' });
+        var st = $('app').querySelector('.wstats'); if (st) { var h = document.createElement('div'); h.innerHTML = viewWalk(); st.replaceWith(h.querySelector('.wstats')); }
+      }
+    }
+  }
+
+  // Details form, used for new walks (recorded, drawn, imported) and for editing.
+  function newWalkForm(extra) {
+    return Object.assign({ id: null, name: '', kind: 'walk', status: 'done', difficulty: null, notes: '', visibility: 'circle', walked_on: todayISO(), duration_min: null, points: [], source: 'drawn' }, extra || {});
+  }
+  function syncWalkForm() {
+    var f = ui.wform; if (!f || !$('wName')) return;
+    f.name = $('wName').value; f.notes = $('wNotes').value;
+    if ($('wDate')) f.walked_on = $('wDate').value || null;
+    if ($('wHrs')) { var h = parseInt($('wHrs').value, 10) || 0, m = parseInt($('wMins').value, 10) || 0; f.duration_min = h || m ? h * 60 + m : null; }
+  }
+  function seg(attr, cur, opts, label) {
+    return '<div class="segwide" role="group" aria-label="' + label + '">' + opts.map(function (o) { return '<button type="button" data-' + attr + '="' + o[0] + '" aria-pressed="' + (String(cur) === String(o[0])) + '">' + o[1] + '</button>'; }).join('') + '</div>';
+  }
+  function viewWalkForm() {
+    var f = ui.wform; if (!f) { ui.view = 'walks'; return viewWalks(); }
+    var len = routeMiles(f.points), np = f.points.length;
+    var hrs = f.duration_min ? Math.floor(f.duration_min / 60) : '', mins = f.duration_min ? f.duration_min % 60 : '';
+    var title = f.id ? 'Edit details' : f.source === 'recorded' ? 'Save your walk' : f.source === 'gpx' ? 'Imported route' : 'New walk';
+    return '<div class="wrap page"><div class="topbar"><button class="round" data-act="back" aria-label="Back">' + svg(P.back) + '</button><h2>' + title + '</h2><span style="width:44px"></span></div>' +
+      '<form id="walkForm" class="stack section">' +
+      '<div class="checkrow">' + svg(walkIcon(f), '', 18) + '<span class="small"><b>' + fmtLen(len) + '</b> · ' + np + ' point' + (np === 1 ? '' : 's') + '</span><button type="button" class="mapchk" data-act="walkformroute">' + svg(P.map, '', 16) + (np ? 'Edit route' : 'Draw route') + '</button></div>' +
+      '<label for="wName" class="lbl-t">Name</label><input id="wName" class="field" maxlength="120" required placeholder="e.g. Kinder Scout loop" value="' + esc(f.name) + '">' +
+      '<span class="lbl-t">Type</span>' + seg('wkind', f.kind, [['walk', 'Walk'], ['run', 'Run']], 'Walk or run') +
+      '<span class="lbl-t">Status</span>' + seg('wstat', f.status, [['done', 'I\'ve done it'], ['planned', 'Saving for later']], 'Done or for later') +
+      '<span class="lbl-t">Difficulty</span>' + seg('wdiff', f.difficulty, [[1, 'Easy'], [2, 'Moderate'], [3, 'Hard'], [4, 'Very hard']], 'Difficulty') +
+      '<span class="small muted">Easy: flat, good paths. Moderate: some hills or rough ground. Hard: steep, long or boggy. Very hard: serious hills, scrambling or navigation.</span>' +
+      (f.status === 'done' ? '<label for="wDate" class="lbl-t">When</label><input id="wDate" class="field" type="date" max="' + todayISO() + '" value="' + esc(f.walked_on || '') + '">' +
+        '<span class="lbl-t">Time taken (optional)</span><div class="row" style="gap:8px"><input id="wHrs" class="field" type="number" inputmode="numeric" min="0" max="99" placeholder="0" value="' + hrs + '" aria-label="Hours" style="width:90px"><span class="small muted">hours</span><input id="wMins" class="field" type="number" inputmode="numeric" min="0" max="59" placeholder="0" value="' + mins + '" aria-label="Minutes" style="width:90px"><span class="small muted">mins</span></div>' : '') +
+      '<label for="wNotes" class="lbl-t">Notes (optional)</label><textarea id="wNotes" class="field" rows="3" maxlength="2000" placeholder="Parking, muddy bits, the pub at the end…">' + esc(f.notes) + '</textarea>' +
+      '<span class="lbl-t">Who can see it</span>' + seg('wvis', f.visibility, [['circle', 'Same as my reviews'], ['private', 'Just me']], 'Who can see it') +
+      '<button class="btn primary" type="submit"' + (ui.busy ? ' disabled' : '') + '>' + (ui.busy ? 'Saving…' : 'Save') + '</button></form></div>';
+  }
+  function compactPts(pts) { return pts.map(function (p) { return isWay(p) ? [r5(p[0]), r5(p[1]), 1, p[3] || ''] : [r5(p[0]), r5(p[1])]; }); }
+  async function saveWalkForm() {
+    syncWalkForm();
+    var f = ui.wform;
+    if (!f.name.trim()) return toast('Give it a name');
+    if (f.points.length < 2) return toast('Add at least a start and a finish on the map');
+    var pts = compactPts(simplify(f.points, 1900));
+    var row = { name: f.name.trim(), kind: f.kind, status: f.status, difficulty: f.difficulty || null, notes: f.notes.trim(), visibility: f.visibility,
+      walked_on: f.status === 'done' ? (f.walked_on || null) : null, duration_min: f.status === 'done' ? f.duration_min : null,
+      points: pts, line: mapLine(pts), distance_mi: Math.round(routeMiles(pts) * 100) / 100 };
+    ui.busy = true; render();
+    var res = f.id ? await sb.from('walks').update(Object.assign(row, { updated_at: new Date().toISOString() })).eq('id', f.id).select(WALK_COLS).single()
+      : await sb.from('walks').insert(Object.assign(row, { source: f.source, user_id: myId() })).select(WALK_COLS).single();
+    ui.busy = false;
+    if (res.error) { render(); return fail(res.error, 'Could not save'); }
+    var saved = res.data; saved.points = pts;
+    S.walks = S.walks.filter(function (w) { return w.id !== saved.id; }); S.walks.unshift(saved);
+    ui.wform = null; ui.wtab = saved.status;
+    toast(f.id ? 'Saved' : (saved.kind === 'run' ? 'Run saved' : 'Walk saved'));
+    go('walk', { walk: saved.id, walkFrom: 'walks' });
+  }
+
+  // Route editor: tap the map to add points, drag to move, tap a point (or the line) to change it.
+  function viewWalkRoute() {
+    return '<div class="checkview"><div id="routeMapEl"></div><div class="checktop"><button class="round" data-act="routecancel" aria-label="Cancel">' + svg(P.close) + '</button></div>' +
+      '<div class="checkcard routecard" id="routeCard">' + routeCardHtml() + '</div></div>';
+  }
+  function routeCardHtml() {
+    var e = ui.wedit, pts = e.pts, n = pts.length, s = e.sel;
+    var head = '<div class="row between"><b class="cn">' + fmtLen(routeMiles(pts)) + '</b><span class="small muted">' + n + ' point' + (n === 1 ? '' : 's') + '</span></div>';
+    if (s != null && pts[s]) {
+      var p = pts[s], what = s === 0 ? 'Start' : s === n - 1 ? 'Finish' : isWay(p) ? 'Waypoint' : 'Point on the route';
+      return head + '<span class="eyebrow">' + what + ' · point ' + (s + 1) + ' of ' + n + '</span>' +
+        (s > 0 && s < n - 1 ? '<input id="wpName" class="field" maxlength="60" placeholder="Waypoint name (optional)" value="' + esc(p[3] || '') + '">' : '') +
+        '<div class="rbtns">' +
+        (s > 0 && s < n - 1 ? '<button class="btn sm soft" data-act="rwayp">' + (isWay(p) ? 'Not a waypoint' : 'Make waypoint') + '</button>' : '') +
+        (s > 0 ? '<button class="btn sm soft" data-act="rstart">Start here</button>' : '') +
+        (s < n - 1 ? '<button class="btn sm soft" data-act="rend">Finish here</button>' : '') +
+        '<button class="btn sm danger" data-act="rdel">Delete point</button></div>' +
+        '<span class="small muted">' + (s > 0 ? '"Start here" removes everything before this point. ' : '') + (s < n - 1 ? '"Finish here" removes everything after it. ' : '') + 'Drag a point to move it.</span>' +
+        '<div class="row"><button class="btn ghost" data-act="rdesel" style="flex:1">Done with this point</button></div>';
+    }
+    return head + '<span class="small muted">' + (n === 0 ? 'Tap the map where the walk starts.' : n === 1 ? 'Now tap where you go next. Keep tapping to add points; the last one is the finish.' : 'Tap the map to add the next point. Tap a point, or the line, to edit it, or drag it to move it.') + '</span>' +
+      '<div class="rbtns"><button class="btn sm soft" data-act="rundo"' + (e.undo.length ? '' : ' disabled') + '>Undo</button><button class="btn sm soft" data-act="rrev"' + (n > 1 ? '' : ' disabled') + '>Reverse direction</button><button class="btn sm soft" data-act="rfit"' + (n ? '' : ' disabled') + '>Show whole route</button></div>' +
+      '<div class="row"><button class="btn ghost" data-act="routecancel" style="flex:1">Cancel</button><button class="btn primary" data-act="routedone" style="flex:1"' + (n > 1 ? '' : ' disabled') + '>Done</button></div>';
+  }
+  var routeLayer = null;
+  function routeChanged() {
+    routeDraw(); var c = $('routeCard'); if (c) c.innerHTML = routeCardHtml();
+    var e = ui.wedit; if (routeMap && e && e.sel != null && e.pts[e.sel]) routeMap.panInside([e.pts[e.sel][0], e.pts[e.sel][1]], { paddingTopLeft: [30, 80], paddingBottomRight: [30, (c ? c.offsetHeight : 200) + 40] });
+  }
+  function fitRoute() {
+    var e = ui.wedit, c = $('routeCard'); if (!routeMap || !e || !e.pts.length) return;
+    if (e.pts.length === 1) return routeMap.setView([e.pts[0][0], e.pts[0][1]], 16);
+    routeMap.fitBounds(L.latLngBounds(e.pts.map(function (p) { return [p[0], p[1]]; })), { paddingTopLeft: [40, 80], paddingBottomRight: [40, (c ? c.offsetHeight : 200) + 30], maxZoom: 17, animate: false });
+  }
+  function routeSnap() { ui.wedit.undo.push(JSON.stringify(ui.wedit.pts)); if (ui.wedit.undo.length > 50) ui.wedit.undo.shift(); }
+  function routeDraw() {
+    if (!routeMap) return;
+    if (routeLayer) routeMap.removeLayer(routeLayer);
+    routeLayer = L.layerGroup().addTo(routeMap);
+    var e = ui.wedit, pts = e.pts, n = pts.length, all = n <= 150, k = 0;
+    if (n > 1) {
+      var line = L.polyline(pts.map(function (p) { return [p[0], p[1]]; }), { color: cssVar('--primary', '#102347'), weight: 6, opacity: 0.85 }).addTo(routeLayer);
+      L.polyline(line.getLatLngs(), { weight: 24, opacity: 0 }).on('click', function (ev) {
+        L.DomEvent.stop(ev);
+        var best = 0, bd = 1e9; pts.forEach(function (p, i) { var d = ptMiles(p, [ev.latlng.lat, ev.latlng.lng]); if (d < bd) { bd = d; best = i; } });
+        e.sel = best; routeChanged();
+      }).addTo(routeLayer);
+    }
+    pts.forEach(function (p, i) {
+      var way = isWay(p) && i > 0 && i < n - 1; if (way) k++;
+      if (!(all || i === 0 || i === n - 1 || way || i === e.sel)) return;
+      var cls = i === 0 ? 'start' : i === n - 1 ? 'end' : way ? 'mid' : 'dot';
+      var label = i === 0 ? 'S' : i === n - 1 ? 'F' : way ? k : '';
+      var m = L.marker([p[0], p[1]], { icon: wpIcon(cls + (i === e.sel ? ' sel' : ''), label), draggable: true, zIndexOffset: i === e.sel ? 1000 : cls === 'dot' ? 0 : 500 });
+      m.on('click', function (ev) { L.DomEvent.stop(ev); e.sel = i; routeChanged(); });
+      m.on('dragstart', function () { routeSnap(); });
+      m.on('dragend', function () { var ll = m.getLatLng(); p[0] = ll.lat; p[1] = ll.lng; e.sel = i; routeChanged(); });
+      m.addTo(routeLayer);
+    });
+  }
+  function initRouteMap() {
+    var e = ui.wedit;
+    routeMap = baseMap('routeMapEl');
+    var v = store('view');
+    if (e.pts.length) fitRoute();
+    else if (ui.here) routeMap.setView([ui.here.lat, ui.here.lng], 15);
+    else routeMap.setView(v ? [v[0], v[1]] : [54.3, -2.5], v ? Math.max(v[2], 13) : 6);
+    if (ui.here) L.marker([ui.here.lat, ui.here.lng], { icon: L.divIcon({ className: 'vpin', html: '<div class="mepin" role="img" aria-label="You are here"></div>', iconSize: null }), interactive: false }).addTo(routeMap);
+    routeMap.on('click', function (ev) {
+      if (e.sel != null) { e.sel = null; routeChanged(); return; }
+      routeSnap(); e.pts.push([ev.latlng.lat, ev.latlng.lng]); routeChanged();
+    });
+    routeDraw();
+  }
+  function openRoute(pts, back) {
+    ui.wedit = { pts: JSON.parse(JSON.stringify(pts || [])), sel: null, undo: [], back: back };
+    ui.view = 'walkroute'; render();
+  }
+  function syncWpName() { var i = $('wpName'), e = ui.wedit; if (i && e && e.sel != null && e.pts[e.sel]) { var v = i.value.trim(); if (v) { e.pts[e.sel][2] = 1; e.pts[e.sel][3] = v; } else if (isWay(e.pts[e.sel])) e.pts[e.sel][3] = ''; } }
+  async function routeAct(a) {
+    var e = ui.wedit; if (!e) return;
+    syncWpName();
+    if (a === 'rdesel') { e.sel = null; return routeChanged(); }
+    if (a === 'rfit') { fitRoute(); return; }
+    if (a === 'rundo') { if (e.undo.length) { e.pts = JSON.parse(e.undo.pop()); e.sel = null; } return routeChanged(); }
+    if (a === 'rrev') { routeSnap(); e.pts.reverse(); e.sel = null; return routeChanged(); }
+    var s = e.sel; if (s == null && ['rdel', 'rstart', 'rend', 'rwayp'].indexOf(a) >= 0) return;
+    if (a === 'rdel') { routeSnap(); e.pts.splice(s, 1); e.sel = null; return routeChanged(); }
+    if (a === 'rstart') { routeSnap(); e.pts = e.pts.slice(s); e.sel = 0; return routeChanged(); }
+    if (a === 'rend') { routeSnap(); e.pts = e.pts.slice(0, s + 1); e.sel = e.pts.length - 1; return routeChanged(); }
+    if (a === 'rwayp') { routeSnap(); var p = e.pts[s]; if (isWay(p)) e.pts[s] = [p[0], p[1]]; else e.pts[s] = [p[0], p[1], 1, '']; return routeChanged(); }
+    if (a === 'routecancel') { var b = e.back; if (e.isNew) { ui.wform = null; b = 'walks'; } ui.wedit = null; ui.view = b; render(); return; }
+    if (a === 'routedone') {
+      if (e.pts.length < 2) return toast('Add at least a start and a finish');
+      if (e.back === 'walkform') { ui.wform.points = e.pts; ui.wedit = null; ui.view = 'walkform'; render(); toTop(); return; }
+      var w = walk(ui.walk); if (!w) return;
+      var pts = compactPts(simplify(e.pts, 1900));
+      var res = await sb.from('walks').update({ points: pts, line: mapLine(pts), distance_mi: Math.round(routeMiles(pts) * 100) / 100, updated_at: new Date().toISOString() }).eq('id', w.id).select(WALK_COLS).single();
+      if (res.error) return fail(res.error, 'Could not save the route');
+      Object.assign(w, res.data); w.points = pts; ui.wedit = null; ui.view = 'walk'; render(); toast('Route saved');
+    }
+  }
+
+  // Recording: Start, Add waypoint, Finish. Uses GPS only while Vouch is open on screen.
+  var recWatch = null, wakeLock = null, recTimer = null;
+  function saveRec() { store('walkrec', ui.rec || null); }
+  function getFix(ok, no) {
+    if (!navigator.geolocation) { toast('This phone can\'t share its location with Vouch'); if (no) no(); return; }
+    navigator.geolocation.getCurrentPosition(function (p) { ui.here = { lat: p.coords.latitude, lng: p.coords.longitude }; ok(p.coords); }, function (err) {
+      toast(err && err.code === 1 ? 'Vouch needs location access. Allow it in your browser settings.' : 'Couldn\'t get your location. Try again in the open.');
+      if (no) no(err);
+    }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 });
+  }
+  function keepAwake() {
+    if (!ui.rec || !ui.rec.awake || wakeLock || !('wakeLock' in navigator) || document.hidden) return;
+    navigator.wakeLock.request('screen').then(function (l) { wakeLock = l; l.addEventListener('release', function () { wakeLock = null; }); }).catch(function () {});
+  }
+  function letSleep() { if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; } }
+  function onRecPos(p) {
+    if (!ui.rec) return;
+    var c = p.coords; ui.here = { lat: c.latitude, lng: c.longitude };
+    if (c.accuracy > 60) return;
+    var pts = ui.rec.pts, last = pts[pts.length - 1], here = [r5(c.latitude), r5(c.longitude)];
+    if (last && ptMiles(last, here) < 0.01) return; // ignore moves under about 15 metres
+    pts.push(here);
+    if (pts.length > 1800) ui.rec.pts = simplify(pts, 1200);
+    saveRec(); updateRec();
+  }
+  function recResume() {
+    if (!ui.rec) { stopRecWatch(); return; }
+    if (ui.rec.auto && recWatch == null && navigator.geolocation) recWatch = navigator.geolocation.watchPosition(onRecPos, function () {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+    if (!ui.rec.auto) stopRecWatch(true);
+    keepAwake();
+    if (!recTimer) recTimer = setInterval(updateRec, 1000);
+  }
+  function stopRecWatch(keepTimer) {
+    if (recWatch != null && navigator.geolocation) navigator.geolocation.clearWatch(recWatch);
+    recWatch = null;
+    if (!keepTimer) { clearInterval(recTimer); recTimer = null; letSleep(); }
+  }
+  function recElapsed() { if (!ui.rec) return ''; var s = Math.floor((Date.now() - ui.rec.started) / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); }
+  function recStart(kind) {
+    toast('Finding you…');
+    getFix(function (c) {
+      ui.rec = { started: Date.now(), kind: kind || 'walk', pts: [[r5(c.latitude), r5(c.longitude)]], auto: true, awake: true };
+      saveRec(); recResume(); ui.recFrom = ui.view === 'walkrec' ? ui.recFrom : ui.view; go('walkrec');
+    });
+  }
+  function recWaypoint() {
+    if (!ui.rec) return;
+    toast('Adding waypoint…');
+    getFix(function (c) {
+      if (!ui.rec) return;
+      var n = ui.rec.pts.filter(isWay).length + 1;
+      ui.rec.pts.push([r5(c.latitude), r5(c.longitude), 1, 'Waypoint ' + n]);
+      saveRec(); updateRec(); toast('Waypoint ' + n + ' added');
+    });
+  }
+  function recFinish() {
+    if (!ui.rec) return;
+    toast('Finishing…');
+    var done = function () {
+      var r = ui.rec; if (!r) return;
+      stopRecWatch();
+      var mins = Math.max(1, Math.round((Date.now() - r.started) / 60000));
+      var d = new Date(r.started);
+      ui.wform = newWalkForm({ kind: r.kind, status: 'done', walked_on: todayISO(), duration_min: mins, points: r.pts.slice(), source: 'recorded',
+        name: (r.kind === 'run' ? 'Run' : 'Walk') + ' on ' + d.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + (d.getHours() < 12 ? 'morning' : d.getHours() < 17 ? 'afternoon' : 'evening') });
+      ui.rec = null; saveRec(); go('walkform');
+    };
+    getFix(function (c) { if (ui.rec) { var pts = ui.rec.pts, last = pts[pts.length - 1], here = [r5(c.latitude), r5(c.longitude)]; if (!last || ptMiles(last, here) > 0.005) pts.push(here); } done(); }, function () { if (ui.rec && ui.rec.pts.length < 2) return; done(); });
+  }
+  function viewWalkRec() {
+    var r = ui.rec; if (!r) { ui.view = 'walks'; return viewWalks(); }
+    var ways = r.pts.filter(isWay).length;
+    var confirm = ui.confirm === 'recdiscard';
+    return '<div class="wrap page"><div class="topbar"><button class="round" data-act="back" aria-label="Back">' + svg(P.back) + '</button><h2>' + (r.kind === 'run' ? 'Recording run' : 'Recording walk') + '</h2><span style="width:44px"></span></div>' +
+      '<div class="section walkhead"><div id="recMapEl" class="walkmap"></div>' +
+      '<div class="wstats" id="recStats">' + recStatsHtml() + '</div>' +
+      '<div class="recbig"><button class="btn soft" data-act="recway">' + svg(P.plus, '', 18) + 'Waypoint</button><button class="btn primary" data-act="recfinish">Finish</button></div></div>' +
+      '<div class="section stack"><h2>While you\'re out</h2>' +
+      '<button class="dcat-main" data-act="recauto" aria-pressed="' + !!r.auto + '"><span class="dname">Draw my route as I go<span class="small muted" style="display:block">Follows you by GPS while Vouch is open. Off: just the points you add.</span></span><span class="tog" aria-hidden="true"></span></button>' +
+      ('wakeLock' in navigator ? '<button class="dcat-main" data-act="recawake" aria-pressed="' + !!r.awake + '"><span class="dname">Keep the screen on<span class="small muted" style="display:block">Stops the phone locking, so the route keeps drawing. Uses more battery.</span></span><span class="tog" aria-hidden="true"></span></button>' : '') +
+      '<p class="small muted">If your phone locks, Vouch pauses. Open it again and carry on: the line joins up from where you were. You can tidy the route when you finish.</p>' +
+      '<button class="btn danger" data-act="recdiscard">' + (confirm ? 'Tap again to throw this walk away' : 'Discard') + '</button></div></div>';
+  }
+  function recStatsHtml() {
+    var r = ui.rec; if (!r) return '';
+    var ways = r.pts.filter(isWay).length;
+    return '<div><b>' + fmtLen(routeMiles(r.pts)).replace(' mi', '') + '</b><span>miles</span></div><div><b>' + recElapsed() + '</b><span>time</span></div><div><b>' + ways + '</b><span>waypoint' + (ways === 1 ? '' : 's') + '</span></div>';
+  }
+  var recLayer = null, recMe = null;
+  function initRecMap() {
+    if (!ui.rec || !$('recMapEl')) return;
+    recMap = baseMap('recMapEl');
+    fitPts(recMap, ui.rec.pts);
+    drawRecMap(true);
+  }
+  function drawRecMap(fit) {
+    if (!recMap || !ui.rec) return;
+    if (recLayer) recMap.removeLayer(recLayer);
+    recLayer = drawRoute(recMap, ui.rec.pts);
+    if (ui.here) { if (recMe) recMe.remove(); recMe = L.marker([ui.here.lat, ui.here.lng], { icon: L.divIcon({ className: 'vpin', html: '<div class="mepin" role="img" aria-label="You are here"></div>', iconSize: null }), interactive: false, zIndexOffset: 1200 }).addTo(recMap); if (!fit) recMap.panTo([ui.here.lat, ui.here.lng], { animate: true }); }
+  }
+  var recDrawn = 0;
+  function updateRec() {
+    if (!ui.rec) { renderRecBar(); return; }
+    if (ui.view === 'walkrec') {
+      var st = $('recStats'); if (st) st.innerHTML = recStatsHtml();
+      if (recDrawn !== ui.rec.pts.length) { recDrawn = ui.rec.pts.length; drawRecMap(false); }
+    }
+    renderRecBar();
+  }
+  function renderRecBar() {
+    var bar = $('recbar');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'recbar'; bar.className = 'recbar'; document.body.appendChild(bar); }
+    var show = !!ui.rec && S.me && ['walkrec', 'walkroute', 'checkmap', 'splash', 'signin', 'setup', 'onboard'].indexOf(ui.view) < 0;
+    bar.hidden = !show; if (!show) return;
+    bar.classList.toggle('notabs', $('tabs').hidden);
+    if (!bar.firstChild) bar.innerHTML = '<button class="recopen" data-act="walkrecview"><span class="recdot" aria-hidden="true"></span><span><b class="rtx"></b><span class="small rtm"></span></span></button><button class="btn sm" data-act="recway">Waypoint</button><button class="btn sm" data-act="recfinish">Finish</button>';
+    bar.querySelector('.rtx').textContent = 'Recording · ' + fmtLen(routeMiles(ui.rec.pts));
+    bar.querySelector('.rtm').textContent = recElapsed();
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && ui.rec) { wakeLock = null; keepAwake(); } });
+
+  // GPX: the standard file that Strava, Komoot, AllTrails, OS Maps, Garmin and others export.
+  function parseGpx(text) {
+    var doc = new DOMParser().parseFromString(text, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) return null;
+    function all(tag) { return Array.prototype.slice.call(doc.getElementsByTagNameNS('*', tag)); }
+    function ll(el) { var a = parseFloat(el.getAttribute('lat')), b = parseFloat(el.getAttribute('lon')); return isFinite(a) && isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 ? [a, b] : null; }
+    function txt(el, tag) { var x = el.getElementsByTagNameNS('*', tag)[0]; return x ? x.textContent.trim() : ''; }
+    var src = all('trkpt'); if (!src.length) src = all('rtept');
+    var pts = src.map(ll).filter(Boolean);
+    var times = src.map(function (el) { return txt(el, 'time'); }).filter(Boolean);
+    var wpts = all('wpt').map(function (el) { var p = ll(el); return p ? [p[0], p[1], 1, txt(el, 'name').slice(0, 60)] : null; }).filter(Boolean);
+    if (!pts.length) pts = wpts.slice();
+    else wpts.forEach(function (w) {
+      var best = -1, bd = 1e9; pts.forEach(function (p, i) { var d = ptMiles(p, w); if (d < bd) { bd = d; best = i; } });
+      if (best >= 0 && bd < 0.1) pts[best] = [pts[best][0], pts[best][1], 1, w[3]];
+    });
+    if (pts.length < 2) return null;
+    var nameEl = doc.getElementsByTagNameNS('*', 'trk')[0] || doc.getElementsByTagNameNS('*', 'rte')[0] || doc.getElementsByTagNameNS('*', 'metadata')[0];
+    var t0 = times.length ? new Date(times[0]) : null, t1 = times.length > 1 ? new Date(times[times.length - 1]) : null;
+    return { name: nameEl ? txt(nameEl, 'name') : '', pts: simplify(pts, 1500), start: t0 && !isNaN(t0) ? t0 : null, mins: t0 && t1 && !isNaN(t1) ? Math.round((t1 - t0) / 60000) : null, type: nameEl ? txt(nameEl, 'type').toLowerCase() : '' };
+  }
+  function importGpx(file) {
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) return toast('That file is too big (over 15 MB)');
+    var rd = new FileReader();
+    rd.onload = function () {
+      var g = null; try { g = parseGpx(String(rd.result)); } catch (e) { console.warn(e); }
+      if (!g) return toast('That doesn\'t look like a GPX file with a route in it');
+      var done = !!g.start && g.start <= new Date();
+      var iso = g.start ? g.start.getFullYear() + '-' + String(g.start.getMonth() + 1).padStart(2, '0') + '-' + String(g.start.getDate()).padStart(2, '0') : todayISO();
+      ui.wform = newWalkForm({ name: (g.name || file.name.replace(/\.[a-z0-9]+$/i, '')).slice(0, 120), kind: /run/.test(g.type + ' ' + g.name.toLowerCase()) ? 'run' : 'walk', status: done ? 'done' : 'planned', walked_on: iso, duration_min: done && g.mins > 0 && g.mins < 100000 ? g.mins : null, points: g.pts, source: 'gpx' });
+      go('walkform');
+    };
+    rd.onerror = function () { toast('Couldn\'t read that file'); };
+    rd.readAsText(file);
+  }
+  function xmlEsc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  async function exportGpx(w) {
+    var pts = await ensurePoints(w);
+    var n = 0;
+    var gpx = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Vouch" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>' + xmlEsc(w.name) + '</name></metadata>\n' +
+      pts.map(function (p, i) { if (!isWay(p) || i === 0 || i === pts.length - 1) return ''; n++; return '<wpt lat="' + p[0] + '" lon="' + p[1] + '"><name>' + xmlEsc(p[3] || 'Waypoint ' + n) + '</name></wpt>\n'; }).join('') +
+      '<trk><name>' + xmlEsc(w.name) + '</name><type>' + (w.kind === 'run' ? 'running' : 'hiking') + '</type><trkseg>\n' + pts.map(function (p) { return '<trkpt lat="' + p[0] + '" lon="' + p[1] + '"></trkpt>'; }).join('\n') + '\n</trkseg></trk>\n</gpx>\n';
+    var fname = (w.name.replace(/[^a-z0-9 _-]+/gi, '').trim() || 'walk').slice(0, 60) + '.gpx';
+    var blob = new Blob([gpx], { type: 'application/gpx+xml' });
+    try {
+      var file = new File([blob], fname, { type: 'application/gpx+xml' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: w.name }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+  async function copyWalk(w) {
+    var pts = await ensurePoints(w);
+    var res = await sb.from('walks').insert({ user_id: myId(), name: w.name, kind: w.kind, status: 'planned', difficulty: w.difficulty, notes: '', points: pts, line: w.line && w.line.length ? w.line : mapLine(pts), distance_mi: w.distance_mi, source: 'copied', visibility: 'private' }).select(WALK_COLS).single();
+    if (res.error) return fail(res.error, 'Could not save it');
+    res.data.points = pts; S.walks.unshift(res.data); ui.wtab = 'planned';
+    toast('Saved to your walks for later'); go('walk', { walk: res.data.id, walkFrom: 'walks' });
+  }
+  async function walkAction(a) {
+    var w = walk(ui.walk);
+    if (a === 'walkstart') return recStart('walk');
+    if (a === 'walkrecview') { ui.recFrom = ui.view === 'walkrec' ? ui.recFrom : ui.view; go('walkrec'); return; }
+    if (a === 'walkdraw') { ui.wform = newWalkForm({ status: 'planned', walked_on: todayISO() }); openRoute([], 'walkform'); ui.wedit.isNew = true; return; }
+    if (a === 'walkformroute') { syncWalkForm(); openRoute(ui.wform.points, 'walkform'); return; }
+    if (a === 'recway') return recWaypoint();
+    if (a === 'recfinish') return recFinish();
+    if (a === 'recauto') { ui.rec.auto = !ui.rec.auto; saveRec(); recResume(); render(); return; }
+    if (a === 'recawake') { ui.rec.awake = !ui.rec.awake; saveRec(); if (ui.rec.awake) keepAwake(); else letSleep(); render(); return; }
+    if (a === 'recdiscard') {
+      if (ui.confirm !== 'recdiscard') { ui.confirm = 'recdiscard'; render(); return; }
+      ui.confirm = null; ui.rec = null; saveRec(); stopRecWatch(); toast('Discarded'); go(ui.recFrom && ui.recFrom !== 'walkrec' ? ui.recFrom : 'walks'); return;
+    }
+    if (!w) return;
+    if (a === 'walkroute') { var pts = await ensurePoints(w); openRoute(pts, 'walk'); return; }
+    if (a === 'walkdetails') { ui.wform = newWalkForm({ id: w.id, name: w.name, kind: w.kind, status: w.status, difficulty: w.difficulty, notes: w.notes || '', visibility: w.visibility, walked_on: w.walked_on || todayISO(), duration_min: w.duration_min, points: await ensurePoints(w), source: w.source }); go('walkform'); return; }
+    if (a === 'walkstatus') {
+      var st = w.status === 'planned' ? 'done' : 'planned';
+      var res = await sb.from('walks').update({ status: st, walked_on: st === 'done' ? (w.walked_on || todayISO()) : null, updated_at: new Date().toISOString() }).eq('id', w.id).select(WALK_COLS).single();
+      if (res.error) return fail(res.error, 'Could not update');
+      var keep = w.points; Object.assign(w, res.data); w.points = keep; ui.wtab = st; render(); toast(st === 'done' ? 'Moved to walks you\'ve done' : 'Moved to walks for later'); return;
+    }
+    if (a === 'walkgpx') return exportGpx(w);
+    if (a === 'walkcopy') return copyWalk(w);
+    if (a === 'walkdel') {
+      if (ui.confirm !== 'walkdel:' + w.id) { ui.confirm = 'walkdel:' + w.id; render(); return; }
+      var del = await sb.from('walks').delete().eq('id', w.id);
+      if (del.error) return fail(del.error, 'Could not delete');
+      S.walks = S.walks.filter(function (x) { return x.id !== w.id; }); ui.confirm = null; toast('Deleted'); go('walks'); return;
+    }
+  }
+  function walkBack() {
+    var v = ui.view;
+    if (v === 'walks') return go(ui.walksFrom && ui.walksFrom !== 'walks' ? ui.walksFrom : 'map');
+    if (v === 'walk') return go(ui.walkFrom && ['walk', 'walkform', 'walkroute'].indexOf(ui.walkFrom) < 0 ? ui.walkFrom : 'walks');
+    if (v === 'walkrec') return go(ui.recFrom && ['walkrec', 'walkform'].indexOf(ui.recFrom) < 0 ? ui.recFrom : 'walks');
+    if (v === 'walkform') {
+      var f = ui.wform;
+      if (f && !f.id && f.points.length > 1 && !ui.wformWarned) { ui.wformWarned = true; toast('Not saved yet. Tap back again to throw it away.'); return; }
+      ui.wformWarned = false; ui.wform = null;
+      return f && f.id ? go('walk') : go('walks');
+    }
   }
 
   // "Is this the right place?": a quick look at a search result on the map, then straight back with nothing lost.
@@ -1183,15 +1715,16 @@
 
   function renderTabs() {
     var t = $('tabs');
-    var show = (['map', 'place', 'friends', 'person', 'me', 'mine', 'suggest', 'inbox', 'rate', 'add', 'preview', 'editplace'].indexOf(ui.view) >= 0) || (ui.view === 'about' && !!S.me && !ui.aboutFirst);
+    var show = (['map', 'place', 'friends', 'person', 'me', 'mine', 'suggest', 'inbox', 'rate', 'add', 'preview', 'editplace', 'walks', 'walk', 'walkform', 'walkrec'].indexOf(ui.view) >= 0) || (ui.view === 'about' && !!S.me && !ui.aboutFirst);
     var browsing = (ui.view === 'add' && ui.add && ui.add.mode === 'browse') || ui.view === 'preview';
-    t.hidden = !show; if (!show) return;
+    t.hidden = !show; if (!show) { renderRecBar(); return; }
     function cur(v) { return v.indexOf(ui.view) >= 0 ? ' aria-current="page"' : ''; }
     t.innerHTML = '<div class="in">' +
-      '<button class="tab" data-tab="map"' + (browsing ? ' aria-current="page"' : cur(['map', 'place', 'editplace'])) + '>' + svg(P.map) + 'Map</button>' +
+      '<button class="tab" data-tab="map"' + (browsing ? ' aria-current="page"' : cur(['map', 'place', 'editplace', 'walks', 'walk', 'walkform', 'walkrec'])) + '>' + svg(P.map) + 'Map</button>' +
       '<button class="tab" data-tab="add"' + (browsing ? '' : cur(['add', 'rate'])) + '><span class="plus">' + svg(P.plus, '', 18) + '</span>Rate</button>' +
       '<button class="tab" data-tab="friends"' + cur(['friends', 'person']) + '>' + svg(P.friends) + 'Friends' + (S.followers.length ? '<span class="dot" aria-label="' + S.followers.length + ' friend requests">' + S.followers.length + '</span>' : '') + '</button>' +
       '<button class="tab" data-tab="me"' + cur(['me', 'mine', 'suggest', 'inbox']) + '>' + svg(P.me) + 'Me' + (S.isAdmin && inboxCounts().new ? '<span class="dot" aria-label="' + inboxCounts().new + ' new suggestions">' + inboxCounts().new + '</span>' : '') + '</button></div>';
+    renderRecBar();
   }
 
   // ---------- Food hygiene ratings (Food Standards Agency) ----------
@@ -1263,6 +1796,7 @@
     applyTheme();
     if (map && ui.view !== 'map') { saveView(); try { map.off(); map.stop(); map.remove(); } catch (e) { console.warn(e); } map = null; markerLayer = null; meMarker = null; tileLayer = null; }
     if (checkMap) { try { checkMap.remove(); } catch (e) {} checkMap = null; }
+    [walkMap, routeMap, recMap].forEach(function (m) { if (m) { try { m.remove(); } catch (e) {} } }); walkMap = routeMap = recMap = null; routeLayer = recLayer = recMe = null; recDrawn = 0;
     var v = ui.view, h;
     if (v === 'setup') h = viewSetup();
     else if (v === 'splash') h = viewSplash();
@@ -1273,6 +1807,11 @@
     else if (v === 'add') h = viewAdd();
     else if (v === 'preview') h = viewPreview();
     else if (v === 'checkmap') h = viewCheckMap();
+    else if (v === 'walks') h = viewWalks();
+    else if (v === 'walk') h = viewWalk();
+    else if (v === 'walkform') h = viewWalkForm();
+    else if (v === 'walkroute') h = viewWalkRoute();
+    else if (v === 'walkrec') h = viewWalkRec();
     else if (v === 'editplace') h = viewEditPlace();
     else if (v === 'about') h = viewAbout();
     else if (v === 'friends') h = viewFriends();
@@ -1290,6 +1829,9 @@
     } else {
       app.innerHTML = h;
       if (v === 'checkmap') initCheckMap();
+      if (v === 'walk') initWalkMap();
+      if (v === 'walkroute') initRouteMap();
+      if (v === 'walkrec') initRecMap();
     }
     renderTabs();
     if (ui.view === 'place' && ui.place) setTimeout(function () { ensureHygiene(ui.place); }, 0);
@@ -1361,6 +1903,14 @@
       });
       return;
     }
+    var wcol = cssVar('--primary', '#102347'), wlater = cssVar('--trim', '#D4A017');
+    visibleWalks().forEach(function (w) {
+      var open = function () { go('walk', { walk: w.id, walkFrom: 'map' }); };
+      var later = w.status === 'planned';
+      L.polyline(w.line, { color: later ? wlater : wcol, weight: 4, opacity: 0.85, dashArray: later ? '7 7' : null }).on('click', open).addTo(markerLayer);
+      L.polyline(w.line, { weight: 18, opacity: 0 }).on('click', open).addTo(markerLayer);
+      L.marker(w.line[0], { icon: L.divIcon({ className: 'vpin', html: '<div class="pin walkpin' + (later ? ' later' : '') + '" role="button" tabindex="0" aria-label="' + esc(w.name) + ', ' + fmtLen(w.distance_mi) + '"><span class="ic">' + svg(walkIcon(w)) + '</span>' + fmtLen(w.distance_mi) + '</div>', iconSize: null }), keyboard: true, title: w.name, zIndexOffset: -100 }).on('click', open).addTo(markerLayer);
+    });
     visiblePlaces().forEach(function (p) {
       var icon = L.divIcon({ className: 'vpin', html: pinHtml(p), iconSize: null });
       var st = stats(p.id);
@@ -1630,6 +2180,14 @@
     if (d.auth) { ui.mode = d.auth; ui.failed = false; ui.view = 'signin'; render(); toTop(); return; }
     if (d.pw) { var inp = $(d.pw); if (inp) { var show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-pressed', String(show)); el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); } return; }
     if (d.place) { go('place', { place: d.place }); return; }
+    if (d.walk) { go('walk', { walk: d.walk, walkFrom: ui.view }); return; }
+    if (d.wtab) { ui.wtab = d.wtab; render(); return; }
+    if (d.wkind || d.wstat || d.wdiff || d.wvis) {
+      syncWalkForm(); var wf = ui.wform; if (!wf) return;
+      if (d.wkind) wf.kind = d.wkind; if (d.wstat) { wf.status = d.wstat; if (wf.status === 'done' && !wf.walked_on) wf.walked_on = todayISO(); }
+      if (d.wdiff) wf.difficulty = wf.difficulty === Number(d.wdiff) ? null : Number(d.wdiff); if (d.wvis) wf.visibility = d.wvis;
+      var sc = $('app').scrollTop; render(); $('app').scrollTop = sc; return;
+    }
     if (d.placeRate) { startRate(d.placeRate); return; }
     if (d.person) { go('person', { person: d.person }); return; }
     if (d.cat) { ui.cats[d.cat] = !ui.cats[d.cat]; render(); return; }
@@ -1711,6 +2269,11 @@
     }
     if (d.dismiss) { var ds = store('dismissed') || []; ds.push(d.dismiss); store('dismissed', ds); renderPrompt(); return; }
     var a = d.act; if (!a) return;
+    if (a === 'back' && ['walks', 'walk', 'walkform', 'walkrec'].indexOf(ui.view) >= 0) { walkBack(); return; }
+    if (a === 'walks') { ui.drawer = false; go('walks', { walksFrom: ui.view }); return; }
+    if (a === 'walkstog') { ui.walksOff = !ui.walksOff; store('walksOff', ui.walksOff); render(); drawMarkers(); return; }
+    if (/^(walk|rec)/.test(a)) { await walkAction(a); return; }
+    if (/^(r(del|start|end|wayp|desel|fit|undo|rev)|routecancel|routedone)$/.test(a)) { await routeAct(a); return; }
     if (a === 'drawer') { ui.drawer = !ui.drawer; render(); var dt = document.querySelector(ui.drawer ? '#drawer .dcat-main' : '.drawer-tab'); if (dt) dt.focus(); return; }
     if (a === 'tovisit') { ui.tovisitOff = !ui.tovisitOff; if (ui.tovisitOff) ui.onlyToVisit = false; render(); return; }
     if (a === 'onlytovisit') { ui.onlyToVisit = !ui.onlyToVisit; render(); return; }
@@ -1852,6 +2415,7 @@
     if (t.dataset && t.dataset.ccol) { var cd2 = customColours(); cd2[t.dataset.ccol] = t.value; ui.customDraft = null; await saveCustom(cd2); render(); return; }
     if (t.id === 'groupSel') { ui.group = t.value; render(); }
     else if (t.id === 'mineSort') { ui.mf.sort = t.value; var ml = $('mineList'); if (ml) ml.innerHTML = mineListHtml(); }
+    else if (t.id === 'gpxIn') { var gf = t.files && t.files[0]; t.value = ''; importGpx(gf); }
     else if (t.id === 'photoIn') {
       syncRate();
       var have = photosFor(ui.rate.place_id).filter(function (ph) { return ph.user_id === myId(); }).length + (ui.files || []).length;
@@ -1960,6 +2524,7 @@
       await loadAll(); toast('Place updated'); go('place', { place: ui.place });
     }
     else if (id === 'searchForm') { var q = $('searchIn').value.trim(); if (q.length > 1) searchPlaces(q); }
+    else if (id === 'walkForm') { await saveWalkForm(); }
     else if (id === 'placeForm') {
       var f = ui.add.form; ui.busy = true;
       var pc = readCat('pCat');

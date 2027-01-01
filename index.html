@@ -533,16 +533,64 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .checkrow { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 14px; background: var(--surface); color: var(--text2); }
 .checkrow .small { flex: 1; color: var(--text); font-weight: 500; }
 .checkrow .mapchk { background: var(--bg); }
-.checkview { position: fixed; left: 0; right: 0; top: 0; bottom: var(--tabs-h, 66px); z-index: 900; background: var(--surface); }
-#checkMapEl { position: absolute; inset: 0; z-index: 1; }
+.checkview { position: fixed; inset: 0; z-index: 900; background: var(--surface); }
+#checkMapEl, #routeMapEl { position: absolute; inset: 0; z-index: 1; }
 .checktop { position: absolute; z-index: 500; left: 12px; top: calc(12px + env(safe-area-inset-top, 0px)); }
 .checktop .round { background: var(--bg); box-shadow: 0 2px 10px var(--shadow); }
-.checkcard { position: absolute; z-index: 500; left: 12px; right: 12px; bottom: 12px; max-width: 520px; margin: 0 auto; background: var(--bg); border-radius: 20px; padding: 16px; box-shadow: 0 8px 30px var(--shadow); display: flex; flex-direction: column; gap: 6px; }
+.checkcard { position: absolute; z-index: 500; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: 520px; margin: 0 auto; background: var(--bg); border-radius: 20px; padding: 16px; box-shadow: 0 8px 30px var(--shadow); display: flex; flex-direction: column; gap: 6px; }
 .checkcard .cn { font-size: 19px; }
 .checkcard .row { margin-top: 6px; }
 .checkcard .sv { text-align: center; color: var(--link); font-weight: 600; margin-top: 4px; }
 .pin.dim { opacity: .55; }
 .pin.sel { transform: translate(-50%, -50%) scale(1.12); box-shadow: 0 0 0 3px var(--trim), 0 6px 16px var(--shadow); }
+
+/* Walks and runs */
+.wactions { display: flex; flex-direction: column; gap: 8px; }
+.wact { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 0; border-radius: 16px; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.wact > span { display: flex; flex-direction: column; gap: 1px; }
+.wact > svg { flex: none; color: var(--primary); }
+.wact.rec { background: var(--primary); color: var(--on-primary); }
+.wact.rec > svg { color: var(--trim); }
+.tile.wtile { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+.tile.wtile.later { background: var(--fav-bg); color: var(--fav-text); }
+.item .chev { margin-left: auto; color: var(--text2); flex: none; }
+.walkhead h1 { margin: 10px 0 4px; }
+.walkmap { height: 260px; margin: -4px -4px 14px; border-radius: 16px; overflow: hidden; background: var(--surface); z-index: 0; position: relative; }
+.catchip.wchip { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+.catchip.later { background: var(--fav-bg); color: var(--fav-text); }
+.dchip { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 13px; font-weight: 700; }
+.dchip.d1 { background: #E3F3E8; color: #1E7A46; }
+.dchip.d2 { background: #FFF3D6; color: #8A5A00; }
+.dchip.d3 { background: #FDE6D8; color: #A4400F; }
+.dchip.d4 { background: #FBE0DE; color: #B42318; }
+.wstats { display: flex; gap: 8px; margin: 10px 0 6px; }
+.wstats > div { flex: 1; background: var(--surface); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; }
+.wstats b { font-family: var(--display, inherit); font-size: 22px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.wstats span { font-size: 12px; color: var(--text2); }
+.wp { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); min-width: 26px; height: 26px; padding: 0 4px; box-sizing: border-box; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #FFFFFF; background: var(--primary); border: 2px solid #FFFFFF; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
+.wp.start { background: #1E7A46; }
+.wp.end { background: #111111; }
+.wp.mid { background: #D4A017; color: #102347; }
+.wp.dot { min-width: 16px; height: 16px; padding: 0; background: #FFFFFF; border: 3px solid var(--primary); }
+.wp.sel { outline: 3px solid #D4A017; outline-offset: 2px; }
+.routecard .rbtns { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.routecard .field { margin: 2px 0; }
+.walkmap .leaflet-bottom, #checkMapEl .leaflet-bottom, #routeMapEl .leaflet-bottom { bottom: 0; }
+#routeMapEl .leaflet-bottom, #checkMapEl .leaflet-bottom { top: calc(10px + env(safe-area-inset-top, 0px)); bottom: auto; }
+.recbig { display: flex; gap: 8px; margin-top: 10px; }
+.recbig .btn { flex: 1; min-height: 60px; font-size: 17px; }
+.recbar { position: fixed; z-index: 1001; left: 10px; right: 10px; bottom: calc(var(--tabs-h, 66px) + 8px); max-width: 560px; margin: 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 18px; background: var(--primary); color: var(--on-primary); box-shadow: 0 8px 24px var(--shadow); }
+.recbar.notabs { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+.recbar .recopen { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: none; color: inherit; text-align: left; padding: 4px 6px; font: inherit; }
+.recbar .recopen > span:last-child { display: flex; flex-direction: column; }
+.recbar .btn.sm { background: color-mix(in srgb, var(--on-primary) 16%, transparent); color: var(--on-primary); }
+.recbar .btn.sm:last-child { background: var(--trim); color: #102347; }
+.recdot { width: 10px; height: 10px; border-radius: 50%; background: #E5484D; flex: none; box-shadow: 0 0 0 4px rgba(229,72,77,.25); }
+@media (prefers-reduced-motion: no-preference) { .recdot { animation: recpulse 1.4s ease-in-out infinite; } }
+@keyframes recpulse { 50% { box-shadow: 0 0 0 7px rgba(229,72,77,0); } }
+.pin.walkpin { background: var(--pin); color: var(--text); font-size: 12px; font-weight: 700; height: 28px; padding: 0 9px 0 3px; }
+.pin.walkpin .ic { width: 22px; height: 22px; background: var(--primary); color: var(--on-primary); }
+.pin.walkpin.later .ic { background: #D4A017; color: #102347; }
 </style>
 </head>
 <body>

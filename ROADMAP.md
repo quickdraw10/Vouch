@@ -43,3 +43,10 @@ Ideas agreed or under discussion, in rough order. Updated 10 November 2026.
 - "Download this area for a trip" button: NOT allowed on OpenStreetMap's free tile servers (their policy bans prefetching and offline use). Needs a different map source first (e.g. self-hosted Protomaps, or a paid provider whose terms allow offline).
   - Parked (Dec 2026). Preference: Apple Developer account + Apple Maps. Check first whether Apple's terms allow saving maps for offline use (as far as we know MapKit JS does not), otherwise self-hosted Protomaps is the route for offline maps.
   - Can be built without the map change: save places, ratings, notes and photos for an area so they work with no signal.
+
+## Walks and runs: later steps
+- Lock-screen buttons (Start / Waypoint / Finish) and GPS tracking with the phone locked: needs the App Store app (iPhone Live Activity with buttons; Android notification with buttons). The web app can only use GPS while it's open on screen.
+- Automatic import from Strava (needs a Strava API app and a small server for sign-in); for now people export a GPX file and import it.
+- Snap drawn routes to paths (needs a routing service, e.g. OpenRouteService or Apple Maps directions).
+- Height gain and a height profile (needs elevation data).
+

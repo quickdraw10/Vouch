@@ -17,6 +17,7 @@ Live at: https://quickdraw10.github.io/Vouch/
 - `supabase/006_silence_experience.sql`: update 6 (Experience score on reviews, silence a friend). Run it once, after update 5.
 - `supabase/007_suggestions.sql`: update 7 (beta suggestions and owner inbox, your own theme colours). Before running, replace YOUR-LOGIN-EMAIL on the last line with your login email. Run it once, after update 6.
 - `supabase/008_food_hygiene.sql`: update 8 (official Food Standards Agency food hygiene ratings on places that serve or sell food). Run it once, after update 7.
+- `supabase/009_walks.sql`: update 9 (walks and runs: recorded, drawn or imported from GPX, with difficulty and miles). Run it once, after update 8.
 
 Hosting is GitHub Pages. The database, sign-in and photo storage are Supabase. Maps are OpenStreetMap tiles, and place search uses OpenStreetMap Nominatim.
 
